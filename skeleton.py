@@ -11,14 +11,15 @@ def get(name):
 get("isa_element_parts.txt")
 get("isa_BP3D_4.0_obj_99.zip")
 
-ids, names = set(), {}
+ids = set()
+pattern = r"sternum|manubrium|xiphoid|costal cartilage"
 for line in open("isa_element_parts.txt", encoding="utf-8", errors="ignore"):
-    cols = [c.strip() for c in line.split("\t")]
-    if any(c.lower() in ("bone organ", "tooth", "costal cartilage") for c in cols):
+    cols = [c.strip().lower() for c in line.split("\t")]
+    if any(c in ("bone organ", "tooth") or re.search(pattern, c) for c in cols):
         ids.update(re.findall(r"FJ\d+M?", line))
 
 if not ids:
-    sys.exit("No bones found:\n" + open("isa_element_parts.txt").read()[:600])
+    sys.exit("No bones found")
 
 bone = trimesh.visual.material.PBRMaterial(
     baseColorFactor=[235, 222, 190, 255], metallicFactor=0.0, roughnessFactor=0.7)
@@ -59,7 +60,7 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color""")
 code = code.replace("            SceneView(", "            Box(Modifier.fillMaxSize()) {\n            SceneView(")
-code = code.replace("scaleToUnits = 1.0f) }\n            }", """scaleToUnits = 1.0f) }
+code = code.replace("scaleToUnits = 1.0f) }\n            }", """scaleToUnits = 0.8f) }
             }
             Text(
                 "BodyParts3D, © The Database Center for Life Science, CC BY 4.0 (converted)",
