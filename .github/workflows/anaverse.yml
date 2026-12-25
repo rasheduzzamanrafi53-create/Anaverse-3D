@@ -52,7 +52,8 @@ jobs:
           EOF
           sed -i 's|android:label="Anaverse 3D"|& android:icon="@drawable/ic_launcher"|' app/src/main/AndroidManifest.xml
       - name: Download test model
-        run: curl -fL -o app/src/main/assets/models/model.glb https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/Duck/glTF-Binary/Duck.glb
+      
+        run: python3 -m pip install --break-system-packages trimesh numpy scipy && python3 skeleton.py
       - name: Build
         run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
