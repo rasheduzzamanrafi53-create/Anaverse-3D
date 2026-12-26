@@ -313,4 +313,40 @@ Path("app/src/main/java/com/anaverse3d/app/MainActivity.kt").write_text(KOTLIN)
 with open("app/build.gradle.kts", "a") as f:
     f.write('\nandroid { buildTypes { getByName("debug") { isDebuggable = false } } }\n')
 if Path("MainActivity.kt").exists():
-    Path("app/src/main/java/com/anaverse3d/app/MainActivity.kt").write_text(Path("MainActivity.kt").read_text())
+    Path("app/src/main/java/com/anaverse3d/app/MainActivity.kt").write_text(Path("MainActivity.kt").read_text())Path("app/src/main/assets/info.txt").write_text(Path("info.txt").read_text(encoding="utf-8"), encoding="utf-8")
+ui = Path("app/src/main/java/com/anaverse3d/app/MainActivity.kt")
+code = ui.read_text()
+mark = "val marks = remember { mutableListOf<Mark>() }\n"
+credit = 'Text("BodyParts3D,'
+assert mark in code and credit in code
+code = code.replace("import androidx.compose.foundation.clickable\n", """import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+""")
+code = code.replace(mark, mark + """            var showInfo by remember { mutableStateOf(false) }
+            val info = remember {
+                val map = mutableMapOf<String, String>()
+                var key = ""
+                assets.open("info.txt").bufferedReader().forEachLine {
+                    if (it.startsWith("[")) key = it.trim('[', ']', ' ').lowercase()
+                    else map[key] = (map[key] ?: "") + it + "\\n"
+                }
+                map
+            }
+""")
+code = code.replace(credit, """if (label.isNotEmpty()) {
+                        Column(Modifier.align(Alignment.BottomStart).safeDrawingPadding().padding(8.dp, 24.dp)) {
+                            if (showInfo) {
+                                Text(info[label.substringBefore(" (").lowercase()] ?: "No details added yet",
+                                    color = Color.White, fontSize = 13.sp,
+                                    modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp)
+                                        .background(Color(0xF20B1B3A), RoundedCornerShape(12.dp))
+                                        .verticalScroll(rememberScrollState()).padding(12.dp))
+                            }
+                            FilledTonalButton(onClick = { showInfo = !showInfo }) {
+                                Text(if (showInfo) "Close" else "ℹ Info")
+                            }
+                        }
+                    }
+                    """ + credit)
+ui.write_text(code)
