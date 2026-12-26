@@ -7,6 +7,9 @@ subprocess.run([sys.executable, "-m", "pip", "install", "--break-system-packages
 importlib.invalidate_caches()
 import trimesh
 
+if not Path("MainActivity.kt").exists():
+    sys.exit("MainActivity.kt file missing in repo")
+
 BASE = "https://dbarchive.biosciencedbc.jp/data/bodyparts3d/LATEST/"
 ZIPS = ["isa_BP3D_4.0_obj_99.zip", "partof_BP3D_4.0_obj_99.zip"]
 for f in ["isa_element_parts.txt", "partof_element_parts.txt"] + ZIPS:
@@ -22,9 +25,9 @@ def read(path):
         if fj and texts:
             out.append((texts[0], fj))
     return out
+
 rows = read("isa_element_parts.txt")
 parts = read("partof_element_parts.txt")
-
 count = Counter()
 for name, fj in rows:
     count[name] += len(fj)
@@ -36,6 +39,8 @@ for name, fj in rows:
         soft_ids.update(fj)
     if n in ("bone organ", "tooth") or re.search(r"sternum|manubrium|xiphoid|costal cartilage", n):
         ids.update(fj)
+if not ids:
+    sys.exit("No bones found")
 
 ORGANS = {
     "heart": [190, 40, 45], "lung": [225, 140, 150], "trachea": [180, 220, 245],
@@ -55,10 +60,7 @@ for organ in ORGANS:
                 if f not in ids and (side or f not in organ_of or organ_of[f][0] != organ):
                     organ_of[f] = (organ, label)
             found.add(organ)
-print("organs found:", sorted(found))
 print("organs MISSING:", sorted(set(ORGANS) - found))
-if not ids:
-    sys.exit("No bones found")
 
 generic = re.compile(r"\b(zone|organ|region|segment|subdivision)\b", re.I)
 def rank(x):
@@ -144,181 +146,15 @@ assets = Path("app/src/main/assets")
     trimesh.exchange.gltf.export_glb(scene, include_normals=True))
 (assets / "names.json").write_text(json.dumps(final))
 (assets / "organs.json").write_text(json.dumps(sorted(organ_names)))
+info_file = Path("info.txt")
+(assets / "info.txt").write_text(
+    info_file.read_text(encoding="utf-8") if info_file.exists() else "", encoding="utf-8")
 
-KOTLIN = r'''package com.anaverse3d.app
-
-import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.google.android.filament.MaterialInstance
-import io.github.sceneview.*
-import org.json.JSONArray
-import org.json.JSONObject
-
-class Mark(val entity: Int, val original: MaterialInstance, val copy: MaterialInstance)
-
-class MainActivity : ComponentActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        val names = JSONObject(assets.open("names.json").bufferedReader().readText())
-        val organList = JSONArray(assets.open("organs.json").bufferedReader().readText())
-        val organs = (0 until organList.length()).map { organList.getString(it) }.toSet()
-        val allNames = names.keys().asSequence().map { names.getString(it) }.distinct().sorted().toList()
-        setContent {
-            val engine = rememberEngine()
-            val modelLoader = rememberModelLoader(engine)
-            val view = rememberView(engine)
-            val invalidator = rememberRenderInvalidator()
-            SideEffect {
-                view.isShadowingEnabled = false
-                view.ambientOcclusionOptions = view.ambientOcclusionOptions.apply { enabled = false }
-                view.bloomOptions = view.bloomOptions.apply { enabled = false }
-                invalidator.requestRender()
-            }
-            val model = rememberModelInstance(modelLoader, "models/model.glb")
-            val currentModel by rememberUpdatedState(model)
-            var label by remember { mutableStateOf("") }
-            var query by remember { mutableStateOf("") }
-            var searching by remember { mutableStateOf(false) }
-            var viscera by remember { mutableStateOf(true) }
-            var bones by remember { mutableStateOf(true) }
-            val marks = remember { mutableListOf<Mark>() }
-
-            fun nameOf(entity: Int): String? {
-                val id = currentModel?.asset?.getName(entity) ?: return null
-                return if (names.has(id)) names.getString(id) else null
-            }
-            fun clear() {
-                val rm = engine.renderableManager
-                marks.forEach {
-                    rm.setMaterialInstanceAt(rm.getInstance(it.entity), 0, it.original)
-                    engine.destroyMaterialInstance(it.copy)
-                }
-                marks.clear()
-                label = ""
-                invalidator.requestRender()
-            }
-            fun show(visible: (Int) -> Boolean) {
-                val rm = engine.renderableManager
-                currentModel?.asset?.renderableEntities?.forEach {
-                    rm.setLayerMask(rm.getInstance(it), 0xff, if (visible(it)) 0x1 else 0x0)
-                }
-                invalidator.requestRender()
-            }
-            fun layers() = show { if (nameOf(it) in organs) viscera else bones }
-            fun select(name: String) {
-                clear()
-                val rm = engine.renderableManager
-                currentModel?.asset?.renderableEntities?.filter { nameOf(it) == name }?.forEach {
-                    val ri = rm.getInstance(it)
-                    val original = rm.getMaterialInstanceAt(ri, 0)
-                    val copy = MaterialInstance.duplicate(original, "highlight")
-                    copy.setParameter("baseColorFactor", 1f, 0.35f, 0f, 1f)
-                    rm.setMaterialInstanceAt(ri, 0, copy)
-                    rm.setLayerMask(ri, 0xff, 0x1)
-                    marks.add(Mark(it, original, copy))
-                }
-                label = name
-                invalidator.requestRender()
-            }
-            DisposableEffect(model) { onDispose { clear() } }
-
-            MaterialTheme(colorScheme = darkColorScheme()) {
-                Box(Modifier.fillMaxSize()) {
-                    SceneView(
-                        modifier = Modifier.fillMaxSize(),
-                        engine = engine,
-                        modelLoader = modelLoader,
-                        view = view,
-                        renderInvalidator = invalidator,
-                        onGestureListener = rememberOnGestureListener(onSingleTapConfirmed = { e, _ ->
-                            view.pick(e.x.toInt(), view.viewport.height - e.y.toInt(),
-                                Handler(Looper.getMainLooper())) { result ->
-                                val name = nameOf(result.renderable)
-                                if (name != null) select(name) else clear()
-                            }
-                            invalidator.requestRender()
-                        })
-                    ) {
-                        model?.let { ModelNode(modelInstance = it, scaleToUnits = 0.8f) }
-                    }
-                    Column(Modifier.align(Alignment.TopCenter).safeDrawingPadding().padding(12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally) {
-                        if (searching) {
-                            OutlinedTextField(query, { query = it }, singleLine = true,
-                                placeholder = { Text("Search") },
-                                modifier = Modifier.fillMaxWidth().background(Color(0xDD000000)))
-                            if (query.length >= 2) {
-                                allNames.filter { it.contains(query.trim(), ignoreCase = true) }.take(6).forEach { n ->
-                                    Text(n, color = Color.White,
-                                        modifier = Modifier.fillMaxWidth().background(Color(0xFF222222))
-                                            .clickable { select(n); query = ""; searching = false }
-                                            .padding(12.dp))
-                                }
-                            }
-                        }
-                        if (label.isNotEmpty()) {
-                            Text(label, color = Color(0xFFFFD54F), fontSize = 18.sp, fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(top = 6.dp)
-                                    .background(Color(0xF20B1B3A), RoundedCornerShape(12.dp))
-                                    .padding(horizontal = 14.dp, vertical = 8.dp))
-                        }
-                    }
-                    Column(Modifier.align(Alignment.CenterEnd).safeDrawingPadding().padding(end = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        horizontalAlignment = Alignment.End) {
-                        val small = PaddingValues(horizontal = 12.dp)
-                        FilledTonalButton(onClick = { searching = !searching; query = "" },
-                            contentPadding = small) { Text(if (searching) "✕" else "🔍") }
-                        FilledTonalButton(onClick = { clear(); bones = !bones; layers() },
-                            contentPadding = small) { Text(if (bones) "Bones ✓" else "Bones") }
-                        FilledTonalButton(onClick = { clear(); viscera = !viscera; layers() },
-                            contentPadding = small) { Text(if (viscera) "Viscera ✓" else "Viscera") }
-                        if (label.isNotEmpty()) {
-                            FilledTonalButton(onClick = {
-                                val s = marks.map { it.entity }.toSet(); show { it !in s && (if (nameOf(it) in organs) viscera else bones) }; clear()
-                            }, contentPadding = small) { Text("Hide") }
-                            FilledTonalButton(onClick = {
-                                val s = marks.map { it.entity }.toSet(); show { it in s }
-                            }, contentPadding = small) { Text("Isolate") }
-                        }
-                        FilledTonalButton(onClick = { bones = true; viscera = true; clear(); show { true } },
-                            contentPadding = small) { Text("Show all") }
-                    }
-                    Text("BodyParts3D, © The Database Center for Life Science, CC BY 4.0 (converted)",
-                        color = Color.Gray, fontSize = 9.sp,
-                        modifier = Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(4.dp))
-                }
-            }
-        }
-    }
-}
-'''
-Path("app/src/main/java/com/anaverse3d/app/MainActivity.kt").write_text(KOTLIN)
-
-with open("app/build.gradle.kts", "a") as f:
-    f.write('\nandroid { buildTypes { getByName("debug") { isDebuggable = false } } }\n')
-if Path("MainActivity.kt").exists():
-    Path("app/src/main/java/com/anaverse3d/app/MainActivity.kt").write_text(Path("MainActivity.kt").read_text())Path("app/src/main/assets/info.txt").write_text(Path("info.txt").read_text(encoding="utf-8"), encoding="utf-8")
-ui = Path("app/src/main/java/com/anaverse3d/app/MainActivity.kt")
-code = ui.read_text()
+code = Path("MainActivity.kt").read_text(encoding="utf-8")
 mark = "val marks = remember { mutableListOf<Mark>() }\n"
 credit = 'Text("BodyParts3D,'
-assert mark in code and credit in code
+if mark not in code or credit not in code:
+    sys.exit("MainActivity.kt is not the expected version")
 code = code.replace("import androidx.compose.foundation.clickable\n", """import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -349,4 +185,7 @@ code = code.replace(credit, """if (label.isNotEmpty()) {
                         }
                     }
                     """ + credit)
-ui.write_text(code)
+Path("app/src/main/java/com/anaverse3d/app/MainActivity.kt").write_text(code, encoding="utf-8")
+
+with open("app/build.gradle.kts", "a") as f:
+    f.write('\nandroid { buildTypes { getByName("debug") { isDebuggable = false } } }\n')
