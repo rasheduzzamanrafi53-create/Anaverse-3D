@@ -114,6 +114,7 @@ class MainActivity : ComponentActivity() {
             val currentModel by rememberUpdatedState(model)
             var label by remember { mutableStateOf("") }
             var query by remember { mutableStateOf("") }
+            var searching by remember { mutableStateOf(false) }
             val marks = remember { mutableListOf<Mark>() }
 
             fun nameOf(entity: Int): String? {
@@ -170,30 +171,41 @@ class MainActivity : ComponentActivity() {
                     }
                     Column(Modifier.align(Alignment.TopCenter).safeDrawingPadding().padding(12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
-                        OutlinedTextField(query, { query = it }, singleLine = true,
-                            placeholder = { Text("হাড় খুঁজুন (English)") },
-                            modifier = Modifier.fillMaxWidth())
-                        if (query.length >= 2) {
-                            allNames.filter { it.contains(query, ignoreCase = true) }.take(6).forEach { n ->
-                                Text(n, color = Color.White,
-                                    modifier = Modifier.fillMaxWidth().background(Color(0xFF222222))
-                                        .clickable { select(n); query = "" }.padding(12.dp))
+                        if (searching) {
+                            OutlinedTextField(query, { query = it }, singleLine = true,
+                                placeholder = { Text("Search bone") },
+                                modifier = Modifier.fillMaxWidth().background(Color(0xDD000000)))
+                            if (query.length >= 2) {
+                                allNames.filter { it.contains(query, ignoreCase = true) }.take(6).forEach { n ->
+                                    Text(n, color = Color.White,
+                                        modifier = Modifier.fillMaxWidth().background(Color(0xFF222222))
+                                            .clickable { select(n); query = ""; searching = false }
+                                            .padding(12.dp))
+                                }
                             }
                         }
-                        Text(label, color = Color.White, fontSize = 22.sp, modifier = Modifier.padding(8.dp))
+                        Text(label, color = Color.White, fontSize = 18.sp, modifier = Modifier.padding(4.dp))
                     }
-                    Column(Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { val s = marks.map { it.entity }.toSet(); show { it !in s }; clear() },
-                                enabled = label.isNotEmpty()) { Text("লুকাও") }
-                            Button(onClick = { val s = marks.map { it.entity }.toSet(); show { it in s } },
-                                enabled = label.isNotEmpty()) { Text("একা দেখো") }
-                            Button(onClick = { show { true }; clear() }) { Text("সব দেখাও") }
+                    Column(Modifier.align(Alignment.CenterEnd).safeDrawingPadding().padding(end = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalAlignment = Alignment.End) {
+                        val small = PaddingValues(horizontal = 12.dp)
+                        FilledTonalButton(onClick = { searching = !searching; query = "" },
+                            contentPadding = small) { Text(if (searching) "✕" else "🔍") }
+                        if (label.isNotEmpty()) {
+                            FilledTonalButton(onClick = {
+                                val s = marks.map { it.entity }.toSet(); show { it !in s }; clear()
+                            }, contentPadding = small) { Text("Hide") }
+                            FilledTonalButton(onClick = {
+                                val s = marks.map { it.entity }.toSet(); show { it in s }
+                            }, contentPadding = small) { Text("Isolate") }
                         }
-                        Text("BodyParts3D, © The Database Center for Life Science, CC BY 4.0 (converted)",
-                            color = Color.Gray, fontSize = 10.sp)
+                        FilledTonalButton(onClick = { show { true }; clear() },
+                            contentPadding = small) { Text("Show all") }
                     }
+                    Text("BodyParts3D, © The Database Center for Life Science, CC BY 4.0 (converted)",
+                        color = Color.Gray, fontSize = 9.sp,
+                        modifier = Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(4.dp))
                 }
             }
         }
