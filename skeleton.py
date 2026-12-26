@@ -37,12 +37,34 @@ for name, fj in rows:
 if not ids:
     sys.exit("No bones found")
 
+generic = re.compile(r"\b(zone|organ|region|segment|subdivision)\b", re.I)
 names = {}
 for name, fj in rows:
     for f in fj:
         old = names.get(f)
-        if old is None or (count[name], -len(name)) < (count[old], -len(old)):
+        if old is None or (bool(generic.search(name)), count[name], -len(name)) < (bool(generic.search(old)), count[old], -len(old)):
             names[f] = name
+
+ORD = "first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth".split()
+NTH = "1st 2nd 3rd 4th 5th 6th 7th 8th 9th 10th 11th 12th".split()
+
+def textbook(name):
+    n = name.lower().strip()
+    side = re.search(r"\b(right|left)\b", n)
+    n = re.sub(r"\b(right|left)\b\s*", "", n).strip()
+    v = re.match(r"(\w+) (cervical|thoracic|lumbar) vertebra$", n)
+    if v and v.group(1) in ORD:
+        code = v.group(2)[0].upper() + str(ORD.index(v.group(1)) + 1)
+        n = {"C1": "atlas (C1)", "C2": "axis (C2)"}.get(code, code + " vertebra")
+    r = re.match(r"(\w+) rib$", n)
+    if r and r.group(1) in ORD:
+        n = NTH[ORD.index(r.group(1))] + " rib"
+    n = re.sub(r"\b(scaphoid|lunate|triquetral|pisiform|trapezium|trapezoid|capitate|hamate|cuboid|navicular) bone( of foot)?", r"\1", n)
+    n = n.replace("big toe", "great toe")
+    if n == "manubrium":
+        n = "manubrium sterni"
+    n = n[:1].upper() + n[1:]
+    return n + (" (" + side.group(1).capitalize() + ")" if side else "")
 
 bone = trimesh.visual.material.PBRMaterial(
     baseColorFactor=[235, 222, 190, 255], metallicFactor=0.0, roughnessFactor=0.7)
@@ -57,7 +79,7 @@ with zipfile.ZipFile("isa_BP3D_4.0_obj_99.zip") as z:
                 m = m.simplify_quadric_decimation(face_count=max(400, len(m.faces) // 4))
             m.visual = trimesh.visual.TextureVisuals(material=bone)
             meshes[key] = m
-print("bones:", len(meshes), "faces:", sum(len(m.faces) for m in meshes.values()))
+print("bones:", len(meshes))
 if not meshes:
     sys.exit("OBJ files not matched")
 
@@ -72,11 +94,23 @@ for key, m in meshes.items():
     m.apply_transform(S @ T)
     scene.add_geometry(m, node_name=key, geom_name=key)
 
+custom = {}
+if Path("custom_names.txt").exists():
+    for line in Path("custom_names.txt").read_text(encoding="utf-8").splitlines():
+        if "=" in line:
+            old, new = line.split("=", 1)
+            custom[old.strip().lower()] = new.strip()
+
+final = {}
+for k in meshes:
+    n = textbook(names.get(k, k))
+    final[k] = custom.get(n.lower(), n)
+print("\n".join(sorted(set(final.values()))))
+
 assets = Path("app/src/main/assets")
 (assets / "models/model.glb").write_bytes(
     trimesh.exchange.gltf.export_glb(scene, include_normals=True))
-(assets / "names.json").write_text(
-    json.dumps({k: names.get(k, k).capitalize() for k in meshes}))
+(assets / "names.json").write_text(json.dumps(final))
 
 KOTLIN = r'''package com.anaverse3d.app
 
@@ -96,12 +130,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.android.filament.MaterialInstance
-import io.github.sceneview.SceneView
-import io.github.sceneview.rememberEngine
-import io.github.sceneview.rememberModelInstance
-import io.github.sceneview.rememberModelLoader
-import io.github.sceneview.rememberOnGestureListener
-import io.github.sceneview.rememberView
+import io.github.sceneview.*
 import org.json.JSONObject
 
 class Mark(val entity: Int, val original: MaterialInstance, val copy: MaterialInstance)
@@ -115,10 +144,12 @@ class MainActivity : ComponentActivity() {
             val engine = rememberEngine()
             val modelLoader = rememberModelLoader(engine)
             val view = rememberView(engine)
+            val invalidator = rememberRenderInvalidator()
             SideEffect {
                 view.isShadowingEnabled = false
                 view.ambientOcclusionOptions = view.ambientOcclusionOptions.apply { enabled = false }
                 view.bloomOptions = view.bloomOptions.apply { enabled = false }
+                invalidator.requestRender()
             }
             val model = rememberModelInstance(modelLoader, "models/model.glb")
             val currentModel by rememberUpdatedState(model)
@@ -139,6 +170,7 @@ class MainActivity : ComponentActivity() {
                 }
                 marks.clear()
                 label = ""
+                invalidator.requestRender()
             }
             fun select(name: String) {
                 clear()
@@ -153,12 +185,14 @@ class MainActivity : ComponentActivity() {
                     marks.add(Mark(it, original, copy))
                 }
                 label = name
+                invalidator.requestRender()
             }
             fun show(visible: (Int) -> Boolean) {
                 val rm = engine.renderableManager
                 currentModel?.asset?.renderableEntities?.forEach {
                     rm.setLayerMask(rm.getInstance(it), 0xff, if (visible(it)) 0x1 else 0x0)
                 }
+                invalidator.requestRender()
             }
             DisposableEffect(model) { onDispose { clear() } }
 
@@ -169,12 +203,14 @@ class MainActivity : ComponentActivity() {
                         engine = engine,
                         modelLoader = modelLoader,
                         view = view,
+                        renderInvalidator = invalidator,
                         onGestureListener = rememberOnGestureListener(onSingleTapConfirmed = { e, _ ->
                             view.pick(e.x.toInt(), view.viewport.height - e.y.toInt(),
                                 Handler(Looper.getMainLooper())) { result ->
                                 val name = nameOf(result.renderable)
                                 if (name != null) select(name) else clear()
                             }
+                            invalidator.requestRender()
                         })
                     ) {
                         model?.let { ModelNode(modelInstance = it, scaleToUnits = 0.8f) }
@@ -186,7 +222,7 @@ class MainActivity : ComponentActivity() {
                                 placeholder = { Text("Search bone") },
                                 modifier = Modifier.fillMaxWidth().background(Color(0xDD000000)))
                             if (query.length >= 2) {
-                                allNames.filter { it.contains(query, ignoreCase = true) }.take(6).forEach { n ->
+                                allNames.filter { it.contains(query.trim(), ignoreCase = true) }.take(6).forEach { n ->
                                     Text(n, color = Color.White,
                                         modifier = Modifier.fillMaxWidth().background(Color(0xFF222222))
                                             .clickable { select(n); query = ""; searching = false }
