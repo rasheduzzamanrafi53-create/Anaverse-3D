@@ -312,3 +312,5 @@ Path("app/src/main/java/com/anaverse3d/app/MainActivity.kt").write_text(KOTLIN)
 
 with open("app/build.gradle.kts", "a") as f:
     f.write('\nandroid { buildTypes { getByName("debug") { isDebuggable = false } } }\n')
+if Path("MainActivity.kt").exists():
+    Path("app/src/main/java/com/anaverse3d/app/MainActivity.kt").write_text(Path("MainActivity.kt").read_text())
