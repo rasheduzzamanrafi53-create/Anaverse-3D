@@ -28,6 +28,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 class Mark(val entity: Int, val original: MaterialInstance, val copy: MaterialInstance)
+class Cam(var x: Float = 0f, var y: Float = 0f, var zoom: Float = 1f)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -46,11 +47,9 @@ class MainActivity : ComponentActivity() {
             val camera = rememberCameraNode(engine) { position = Position(0f, 0f, 1.3f) }
             val model = rememberModelInstance(modelLoader, "models/model.glb")
             val currentModel by rememberUpdatedState(model)
+            val cam = remember { Cam() }
             var yaw by remember { mutableFloatStateOf(0f) }
             var pitch by remember { mutableFloatStateOf(0f) }
-            var panX by remember { mutableFloatStateOf(0f) }
-            var panY by remember { mutableFloatStateOf(0f) }
-            var zoom by remember { mutableFloatStateOf(1f) }
             var label by remember { mutableStateOf("") }
             var query by remember { mutableStateOf("") }
             var searching by remember { mutableStateOf(false) }
@@ -62,16 +61,18 @@ class MainActivity : ComponentActivity() {
             val marks = remember { mutableListOf<Mark>() }
 
             fun moveCamera() {
-                camera.position = Position(panX, panY, 1.3f)
-                view.camera?.setScaling(zoom.toDouble(), zoom.toDouble())
+                camera.position = Position(cam.x, cam.y, 1.3f)
+                view.camera?.setScaling(cam.zoom.toDouble(), cam.zoom.toDouble())
                 invalidator.requestRender()
             }
-            SideEffect {
+            LaunchedEffect(view, model) {
                 view.isShadowingEnabled = false
                 view.ambientOcclusionOptions = view.ambientOcclusionOptions.apply { enabled = false }
                 view.bloomOptions = view.bloomOptions.apply { enabled = false }
+                view.multiSampleAntiAliasingOptions = view.multiSampleAntiAliasingOptions.apply { enabled = false }
                 moveCamera()
             }
+            SideEffect { invalidator.requestRender() }
 
             fun nameOf(entity: Int): String? {
                 val id = currentModel?.asset?.getName(entity) ?: return null
@@ -159,10 +160,10 @@ class MainActivity : ComponentActivity() {
                                 val move = event.calculatePan()
                                 if (fingers >= 2) {
                                     multi = true
-                                    zoom = (zoom * event.calculateZoom()).coerceIn(0.8f, 15f)
-                                    val unit = 0.85f * 1.3f / size.height / zoom
-                                    panX = (panX - move.x * unit).coerceIn(-0.4f, 0.4f)
-                                    panY = (panY + move.y * unit).coerceIn(-0.5f, 0.5f)
+                                    cam.zoom = (cam.zoom * event.calculateZoom()).coerceIn(0.8f, 15f)
+                                    val unit = 0.85f * 1.3f / size.height / cam.zoom
+                                    cam.x = (cam.x - move.x * unit).coerceIn(-0.4f, 0.4f)
+                                    cam.y = (cam.y + move.y * unit).coerceIn(-0.5f, 0.5f)
                                     moveCamera()
                                 } else if (fingers == 1 && !multi) {
                                     travelled += move.getDistance()
@@ -221,7 +222,7 @@ class MainActivity : ComponentActivity() {
                         FilledTonalButton(onClick = {
                             bones = true; viscera = true; multiSelect = false
                             hidden.clear(); isolated.clear(); clear(); refresh()
-                            yaw = 0f; pitch = 0f; panX = 0f; panY = 0f; zoom = 1f
+                            yaw = 0f; pitch = 0f; cam.x = 0f; cam.y = 0f; cam.zoom = 1f
                             moveCamera()
                         }, contentPadding = small) { Text("Show all") }
                     }
