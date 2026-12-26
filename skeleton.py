@@ -1,7 +1,10 @@
-import io, json, re, subprocess, sys, zipfile
+import importlib, io, json, re, subprocess, sys, zipfile
 from collections import Counter
 from pathlib import Path
 import numpy as np
+
+subprocess.run([sys.executable, "-m", "pip", "install", "--break-system-packages", "fast-simplification"], check=True)
+importlib.invalidate_caches()
 import trimesh
 
 BASE = "https://dbarchive.biosciencedbc.jp/data/bodyparts3d/LATEST/"
@@ -50,9 +53,11 @@ with zipfile.ZipFile("isa_BP3D_4.0_obj_99.zip") as z:
         key = Path(path).stem
         if path.endswith(".obj") and key in ids:
             m = trimesh.load(io.BytesIO(z.read(path)), file_type="obj", force="mesh")
+            if len(m.faces) > 400:
+                m = m.simplify_quadric_decimation(face_count=max(400, len(m.faces) // 4))
             m.visual = trimesh.visual.TextureVisuals(material=bone)
             meshes[key] = m
-print("bones:", len(meshes))
+print("bones:", len(meshes), "faces:", sum(len(m.faces) for m in meshes.values()))
 if not meshes:
     sys.exit("OBJ files not matched")
 
@@ -110,6 +115,11 @@ class MainActivity : ComponentActivity() {
             val engine = rememberEngine()
             val modelLoader = rememberModelLoader(engine)
             val view = rememberView(engine)
+            SideEffect {
+                view.isShadowingEnabled = false
+                view.ambientOcclusionOptions = view.ambientOcclusionOptions.apply { enabled = false }
+                view.bloomOptions = view.bloomOptions.apply { enabled = false }
+            }
             val model = rememberModelInstance(modelLoader, "models/model.glb")
             val currentModel by rememberUpdatedState(model)
             var label by remember { mutableStateOf("") }
@@ -213,3 +223,6 @@ class MainActivity : ComponentActivity() {
 }
 '''
 Path("app/src/main/java/com/anaverse3d/app/MainActivity.kt").write_text(KOTLIN)
+
+with open("app/build.gradle.kts", "a") as f:
+    f.write('\nandroid { buildTypes { getByName("debug") { isDebuggable = false } } }\n')
