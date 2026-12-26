@@ -1,8 +1,12 @@
 name: Anaverse APK
 on: [push, workflow_dispatch]
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      KEY_PASS: ${{ secrets.KEY_PASS }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -12,6 +16,17 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.4.1"
+      - name: Signing key (created once)
+        run: |
+          test -n "$KEY_PASS" || { echo "KEY_PASS secret missing"; exit 1; }
+          if [ ! -f anaverse.p12 ]; then
+            keytool -genkeypair -storetype PKCS12 -keystore anaverse.p12 -alias anaverse -keyalg RSA -keysize 2048 -validity 10000 -storepass:env KEY_PASS -dname "CN=Anaverse"
+            git config user.name github-actions
+            git config user.email github-actions@github.com
+            git add anaverse.p12
+            git commit -m "add signing key"
+            git push
+          fi
       - name: Create project
         run: bash setup.sh
       - name: Fix versions
@@ -19,23 +34,29 @@ jobs:
           sed -i 's/8\.13\.0/9.2.0/' build.gradle.kts
           sed -i '/org\.jetbrains\.kotlin\.android/d' build.gradle.kts app/build.gradle.kts
           sed -i 's/compileSdk = 36/compileSdk = 37/; /jvmToolchain/d' app/build.gradle.kts
+          sed -i "s/versionCode = 1/versionCode = $GITHUB_RUN_NUMBER/; s/versionName = \"0.1\"/versionName = \"0.$GITHUB_RUN_NUMBER\"/" app/build.gradle.kts
       - name: Add app icon
         run: |
           R=app/src/main/res
-          mkdir -p $R/drawable $R/drawable-anydpi-v26
+          mkdir -p $R/drawable
           cat > $R/drawable/ic_fg.xml <<'EOF'
           <vector xmlns:android="http://schemas.android.com/apk/res/android"
               android:width="108dp" android:height="108dp"
               android:viewportWidth="108" android:viewportHeight="108">
-              <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
-                  android:pathData="M54,30 L72,76 L63,76 L59.5,66 L48.5,66 L45,76 L36,76 Z M51.3,58 L56.7,58 L54,49 Z"/>
-              <path android:strokeColor="#22D3EE" android:strokeWidth="3"
-                  android:pathData="M28,58 a26,9 0 1,0 52,0 a26,9 0 1,0 -52,0"/>
+              <path android:fillColor="#F1E4C8" android:fillType="evenOdd"
+                  android:pathData="M54,20 C44,20 39,26 39,34 C39,38 40,40 42,42 C43,43 43,45 45,46 L47,47 C48,50 50,51 54,51 C58,51 60,50 61,47 L63,46 C65,45 65,43 66,42 C68,40 69,38 69,34 C69,26 64,20 54,20 Z M43.5,35 C45,32 50,32.5 52,35.5 C52,39 49,41 46.5,40.5 C44,40 43,38 43.5,35 Z M64.5,35 C63,32 58,32.5 56,35.5 C56,39 59,41 61.5,40.5 C64,40 65,38 64.5,35 Z M54,39 C53,41 51.5,43 52,44 L54,43.5 L56,44 C56.5,43 55,41 54,39 Z"/>
+              <path android:fillColor="#0B1B3A"
+                  android:pathData="M49,46.2 C52,45.4 56,45.4 59,46.2 C58,49.6 50,49.6 49,46.2 Z"/>
+              <path android:strokeColor="#F1E4C8" android:strokeWidth="2.6" android:strokeLineCap="round"
+                  android:pathData="M52,56 C47,53 43,58 34,55 M56,56 C61,53 65,58 74,55 M52,60 C44,55 35,60 35,68 C38,65 46,64 52,65 M56,60 C64,55 73,60 73,68 C70,65 62,64 56,65 M52,66 C44,62 34,66 34,74 C38,70 46,69 53,71 M56,66 C64,62 74,66 74,74 C70,70 62,69 55,71 M52,72 C45,69 37,72 37,80 C40,76 47,75 53,76 M56,72 C63,69 71,72 71,80 C68,76 61,75 55,76"/>
+              <path android:fillColor="#F1E4C8"
+                  android:pathData="M52,56 L56,56 C57,60 55.5,68 55,73 L54,76 L53,73 C52.5,68 51,60 52,56 Z M51,79 C52,77.5 56,77.5 57,79 C57,82 51,82 51,79 Z M51.5,83.5 C52.5,82 55.5,82 56.5,83.5 C56.5,86.5 51.5,86.5 51.5,83.5 Z M50.5,51.6 C52,50.4 56,50.4 57.5,51.6 C57.5,53.8 50.5,53.8 50.5,51.6 Z M50.5,54.6 C52,53.4 56,53.4 57.5,54.6 C57.5,57 50.5,57 50.5,54.6 Z"/>
           </vector>
           EOF
           cat > $R/drawable/ic_bg.xml <<'EOF'
           <shape xmlns:android="http://schemas.android.com/apk/res/android">
               <solid android:color="#0B1B3A"/>
+              <corners android:radius="24dp"/>
           </shape>
           EOF
           cat > $R/drawable/ic_launcher.xml <<'EOF'
@@ -44,19 +65,16 @@ jobs:
               <item android:drawable="@drawable/ic_fg"/>
           </layer-list>
           EOF
-          cat > $R/drawable-anydpi-v26/ic_launcher.xml <<'EOF'
-          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-              <background android:drawable="@drawable/ic_bg"/>
-              <foreground android:drawable="@drawable/ic_fg"/>
-          </adaptive-icon>
-          EOF
           sed -i 's|android:label="Anaverse 3D"|& android:icon="@drawable/ic_launcher"|' app/src/main/AndroidManifest.xml
-      - name: Download test model
-      
+      - name: Build skeleton
         run: python3 -m pip install --break-system-packages trimesh numpy scipy && python3 skeleton.py
       - name: Build
         run: gradle assembleDebug
-      - uses: actions/upload-artifact@v4
-        with:
-          name: anaverse-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+      - name: Sign
+        run: |
+          TOOLS=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          $TOOLS/apksigner sign --ks anaverse.p12 --ks-key-alias anaverse --ks-pass env:KEY_PASS --out anaverse.apk app/build/outputs/apk/debug/app-debug.apk
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "v0.$GITHUB_RUN_NUMBER" anaverse.apk --title "Anaverse 0.$GITHUB_RUN_NUMBER" --notes "New build"
