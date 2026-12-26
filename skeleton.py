@@ -30,19 +30,23 @@ for name, fj in rows:
 
 pattern = r"sternum|manubrium|xiphoid|costal cartilage"
 ids = set()
+soft_ids = set()
 for name, fj in rows:
     n = name.lower()
+    if "cartilage" in n:
+        soft_ids.update(fj) if count[name] < 40 else None
     if n in ("bone organ", "tooth") or re.search(pattern, n):
         ids.update(fj)
 if not ids:
     sys.exit("No bones found")
 
 generic = re.compile(r"\b(zone|organ|region|segment|subdivision)\b", re.I)
+def rank(x):
+    return (bool(generic.search(x)), count[x], -len(x))
 names = {}
 for name, fj in rows:
     for f in fj:
-        old = names.get(f)
-        if old is None or (bool(generic.search(name)), count[name], -len(name)) < (bool(generic.search(old)), count[old], -len(old)):
+        if f not in names or rank(name) < rank(names[f]):
             names[f] = name
 
 ORD = "first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth".split()
@@ -56,9 +60,9 @@ def textbook(name):
     if v and v.group(1) in ORD:
         code = v.group(2)[0].upper() + str(ORD.index(v.group(1)) + 1)
         n = {"C1": "atlas (C1)", "C2": "axis (C2)"}.get(code, code + " vertebra")
-    r = re.match(r"(\w+) rib$", n)
+    r = re.match(r"(\w+) (rib|costal cartilage)$", n)
     if r and r.group(1) in ORD:
-        n = NTH[ORD.index(r.group(1))] + " rib"
+        n = NTH[ORD.index(r.group(1))] + " " + r.group(2)
     n = re.sub(r"\b(scaphoid|lunate|triquetral|pisiform|trapezium|trapezoid|capitate|hamate|cuboid|navicular) bone( of foot)?", r"\1", n)
     n = n.replace("big toe", "great toe")
     if n == "manubrium":
@@ -66,8 +70,12 @@ def textbook(name):
     n = n[:1].upper() + n[1:]
     return n + (" (" + side.group(1).capitalize() + ")" if side else "")
 
-bone = trimesh.visual.material.PBRMaterial(
-    baseColorFactor=[235, 222, 190, 255], metallicFactor=0.0, roughnessFactor=0.7)
+def material(rgb):
+    return trimesh.visual.material.PBRMaterial(
+        baseColorFactor=rgb + [255], metallicFactor=0.0, roughnessFactor=0.7)
+
+bone = material([232, 218, 184])
+cartilage = material([180, 220, 245])
 
 meshes = {}
 with zipfile.ZipFile("isa_BP3D_4.0_obj_99.zip") as z:
@@ -75,11 +83,13 @@ with zipfile.ZipFile("isa_BP3D_4.0_obj_99.zip") as z:
         key = Path(path).stem
         if path.endswith(".obj") and key in ids:
             m = trimesh.load(io.BytesIO(z.read(path)), file_type="obj", force="mesh")
-            if len(m.faces) > 400:
-                m = m.simplify_quadric_decimation(face_count=max(400, len(m.faces) // 4))
-            m.visual = trimesh.visual.TextureVisuals(material=bone)
+            m.merge_vertices(merge_norm=True, merge_tex=True)
+            if len(m.faces) > 1000:
+                m = m.simplify_quadric_decimation(face_count=len(m.faces) // 2)
+            soft = key in soft_ids or "cartilage" in names.get(key, "").lower()
+            m.visual = trimesh.visual.TextureVisuals(material=cartilage if soft else bone)
             meshes[key] = m
-print("bones:", len(meshes))
+print("bones:", len(meshes), "cartilage:", len(soft_ids & set(meshes)))
 if not meshes:
     sys.exit("OBJ files not matched")
 
@@ -105,7 +115,6 @@ final = {}
 for k in meshes:
     n = textbook(names.get(k, k))
     final[k] = custom.get(n.lower(), n)
-print("\n".join(sorted(set(final.values()))))
 
 assets = Path("app/src/main/assets")
 (assets / "models/model.glb").write_bytes(
@@ -122,11 +131,13 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.android.filament.MaterialInstance
@@ -230,7 +241,12 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
-                        Text(label, color = Color.White, fontSize = 18.sp, modifier = Modifier.padding(4.dp))
+                        if (label.isNotEmpty()) {
+                            Text(label, color = Color(0xFFFFD54F), fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(top = 6.dp)
+                                    .background(Color(0xF20B1B3A), RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 14.dp, vertical = 8.dp))
+                        }
                     }
                     Column(Modifier.align(Alignment.CenterEnd).safeDrawingPadding().padding(end = 6.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
