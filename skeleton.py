@@ -1,4 +1,5 @@
-import importlib, io, json, re, subprocess, sys, zipfile
+# VERSION 5
+import importlib, io, json, re, subprocess, sys, time, zipfile
 from collections import Counter
 from pathlib import Path
 import numpy as np
@@ -7,16 +8,18 @@ subprocess.run([sys.executable, "-m", "pip", "install", "--break-system-packages
 importlib.invalidate_caches()
 import trimesh
 
-if not Path("MainActivity.kt").exists():
-    sys.exit("MainActivity.kt file missing in repo")
-
 BASE = "https://dbarchive.biosciencedbc.jp/data/bodyparts3d/LATEST/"
 ZIPS = ["isa_BP3D_4.0_obj_99.zip", "partof_BP3D_4.0_obj_99.zip"]
 for f in ["isa_element_parts.txt", "partof_element_parts.txt"] + ZIPS:
-    for attempt in range(10):
-        if subprocess.run(["curl", "-fsSL", "-C", "-", "-o", f, BASE + f]).returncode == 0:
+    for attempt in range(40):
+        code = subprocess.run(["curl", "-fsSL", "--http1.1", "-C", "-", "-o", f, BASE + f]).returncode
+        if code == 0:
             break
-        print("retrying", f, attempt + 1)
+        if code == 33:
+            Path(f).unlink(missing_ok=True)
+        size = Path(f).stat().st_size if Path(f).exists() else 0
+        print("retry", f, attempt + 1, "bytes:", size, flush=True)
+        time.sleep(5)
     else:
         sys.exit("Download failed: " + f)
 
@@ -84,8 +87,8 @@ def textbook(name):
     n = re.sub(r"\b(right|left)\b\s*", "", n).strip()
     v = re.match(r"(\w+) (cervical|thoracic|lumbar) vertebra$", n)
     if v and v.group(1) in ORD:
-        code = v.group(2)[0].upper() + str(ORD.index(v.group(1)) + 1)
-        n = {"C1": "atlas (C1)", "C2": "axis (C2)"}.get(code, code + " vertebra")
+        c = v.group(2)[0].upper() + str(ORD.index(v.group(1)) + 1)
+        n = {"C1": "atlas (C1)", "C2": "axis (C2)"}.get(c, c + " vertebra")
     r = re.match(r"(\w+) (rib|costal cartilage)$", n)
     if r and r.group(1) in ORD:
         n = NTH[ORD.index(r.group(1))] + " " + r.group(2)
@@ -155,16 +158,16 @@ info_file = Path("info.txt")
 (assets / "info.txt").write_text(
     info_file.read_text(encoding="utf-8") if info_file.exists() else "", encoding="utf-8")
 
-code = Path("MainActivity.kt").read_text(encoding="utf-8")
+ui = Path("MainActivity.kt").read_text(encoding="utf-8")
 mark = "val marks = remember { mutableListOf<Mark>() }\n"
 credit = 'Text("BodyParts3D,'
-if mark not in code or credit not in code:
+if mark not in ui or credit not in ui:
     sys.exit("MainActivity.kt is not the expected version")
-code = code.replace("import androidx.compose.foundation.clickable\n", """import androidx.compose.foundation.clickable
+ui = ui.replace("import androidx.compose.foundation.clickable\n", """import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 """)
-code = code.replace(mark, mark + """            var showInfo by remember { mutableStateOf(false) }
+ui = ui.replace(mark, mark + """            var showInfo by remember { mutableStateOf(false) }
             val info = remember {
                 val map = mutableMapOf<String, String>()
                 var key = ""
@@ -175,7 +178,7 @@ code = code.replace(mark, mark + """            var showInfo by remember { mutab
                 map
             }
 """)
-code = code.replace(credit, """if (label.isNotEmpty()) {
+ui = ui.replace(credit, """if (label.isNotEmpty()) {
                         Column(Modifier.align(Alignment.BottomStart).safeDrawingPadding().padding(8.dp, 24.dp)) {
                             if (showInfo) {
                                 Text(info[label.substringBefore(" (").lowercase()] ?: "No details added yet",
@@ -190,7 +193,7 @@ code = code.replace(credit, """if (label.isNotEmpty()) {
                         }
                     }
                     """ + credit)
-Path("app/src/main/java/com/anaverse3d/app/MainActivity.kt").write_text(code, encoding="utf-8")
+Path("app/src/main/java/com/anaverse3d/app/MainActivity.kt").write_text(ui, encoding="utf-8")
 
 with open("app/build.gradle.kts", "a") as f:
     f.write('\nandroid { buildTypes { getByName("debug") { isDebuggable = false } } }\n')
