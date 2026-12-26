@@ -13,7 +13,12 @@ if not Path("MainActivity.kt").exists():
 BASE = "https://dbarchive.biosciencedbc.jp/data/bodyparts3d/LATEST/"
 ZIPS = ["isa_BP3D_4.0_obj_99.zip", "partof_BP3D_4.0_obj_99.zip"]
 for f in ["isa_element_parts.txt", "partof_element_parts.txt"] + ZIPS:
-    subprocess.run(["curl", "-fL", "--retry", "3", "-o", f, BASE + f], check=True)
+    for attempt in range(10):
+        if subprocess.run(["curl", "-fsSL", "-C", "-", "-o", f, BASE + f]).returncode == 0:
+            break
+        print("retrying", f, attempt + 1)
+    else:
+        sys.exit("Download failed: " + f)
 
 ID = re.compile(r"^(FMA|BP|FJ)\d+M?$")
 def read(path):
