@@ -56,6 +56,9 @@ class MainActivity : ComponentActivity() {
             var searching by remember { mutableStateOf(false) }
             var viscera by remember { mutableStateOf(true) }
             var bones by remember { mutableStateOf(true) }
+            var multiSelect by remember { mutableStateOf(false) }
+            val hidden = remember { mutableSetOf<Int>() }
+            val isolated = remember { mutableSetOf<Int>() }
             val marks = remember { mutableListOf<Mark>() }
 
             SideEffect {
@@ -70,48 +73,60 @@ class MainActivity : ComponentActivity() {
                 val id = currentModel?.asset?.getName(entity) ?: return null
                 return if (names.has(id)) names.getString(id) else null
             }
-            fun clear() {
-                val rm = engine.renderableManager
-                marks.forEach {
-                    rm.setMaterialInstanceAt(rm.getInstance(it.entity), 0, it.original)
-                    engine.destroyMaterialInstance(it.copy)
-                }
-                marks.clear()
-                label = ""
-                invalidator.requestRender()
-            }
-            fun show(visible: (Int) -> Boolean) {
+            fun refresh() {
                 val rm = engine.renderableManager
                 currentModel?.asset?.renderableEntities?.forEach {
-                    rm.setLayerMask(rm.getInstance(it), 0xff, if (visible(it)) 0x1 else 0x0)
+                    val inLayer = if (nameOf(it) in organs) viscera else bones
+                    val visible = inLayer && it !in hidden && (isolated.isEmpty() || it in isolated)
+                    rm.setLayerMask(rm.getInstance(it), 0xff, if (visible) 0x1 else 0x0)
                 }
                 invalidator.requestRender()
             }
-            fun inLayer(entity: Int) = if (nameOf(entity) in organs) viscera else bones
-            fun select(name: String) {
-                clear()
+            fun unmark(mark: Mark) {
                 val rm = engine.renderableManager
-                currentModel?.asset?.renderableEntities?.filter { nameOf(it) == name }?.forEach {
-                    val ri = rm.getInstance(it)
-                    val original = rm.getMaterialInstanceAt(ri, 0)
-                    val copy = MaterialInstance.duplicate(original, "highlight")
-                    copy.setParameter("baseColorFactor", 1f, 0.35f, 0f, 1f)
-                    rm.setMaterialInstanceAt(ri, 0, copy)
-                    rm.setLayerMask(ri, 0xff, 0x1)
-                    marks.add(Mark(it, original, copy))
-                }
-                label = name
+                rm.setMaterialInstanceAt(rm.getInstance(mark.entity), 0, mark.original)
+                engine.destroyMaterialInstance(mark.copy)
+                marks.remove(mark)
+            }
+            fun updateLabel() {
+                val chosen = marks.mapNotNull { nameOf(it.entity) }.distinct()
+                label = if (chosen.size > 1) "${chosen.size} selected" else chosen.firstOrNull() ?: ""
                 invalidator.requestRender()
+            }
+            fun clear() {
+                marks.toList().forEach { unmark(it) }
+                updateLabel()
+            }
+            fun select(name: String) {
+                if (!multiSelect) clear()
+                val old = marks.filter { nameOf(it.entity) == name }
+                if (old.isNotEmpty()) {
+                    old.forEach { unmark(it) }
+                } else {
+                    val rm = engine.renderableManager
+                    currentModel?.asset?.renderableEntities?.filter { nameOf(it) == name }?.forEach {
+                        val ri = rm.getInstance(it)
+                        val original = rm.getMaterialInstanceAt(ri, 0)
+                        val copy = MaterialInstance.duplicate(original, "highlight")
+                        copy.setParameter("baseColorFactor", 1f, 0.35f, 0f, 1f)
+                        rm.setMaterialInstanceAt(ri, 0, copy)
+                        marks.add(Mark(it, original, copy))
+                        hidden.remove(it)
+                        if (isolated.isNotEmpty()) isolated.add(it)
+                    }
+                    refresh()
+                }
+                updateLabel()
             }
             fun tap(p: Offset) {
                 view.pick(p.x.toInt(), view.viewport.height - p.y.toInt(),
                     Handler(Looper.getMainLooper())) { result ->
                     val name = nameOf(result.renderable)
-                    if (name != null) select(name) else clear()
+                    if (name != null) select(name) else if (!multiSelect) clear()
                 }
                 invalidator.requestRender()
             }
-            DisposableEffect(model) { onDispose { clear() } }
+            DisposableEffect(model) { onDispose { clear(); hidden.clear(); isolated.clear() } }
 
             MaterialTheme(colorScheme = darkColorScheme()) {
                 Box(Modifier.fillMaxSize()) {
@@ -143,8 +158,7 @@ class MainActivity : ComponentActivity() {
                                     val unit = 0.85f * distance / size.height
                                     panX -= move.x * unit
                                     panY += move.y * unit
-                                    val zoom = event.calculateZoom()
-                                    distance = (distance * zoom).coerceIn(0.15f, 3f)
+                                    distance = (distance * event.calculateZoom()).coerceIn(0.15f, 3f)
                                 } else if (fingers == 1 && !multi) {
                                     travelled += move.getDistance()
                                     if (travelled > viewConfiguration.touchSlop) {
@@ -180,25 +194,28 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     Column(Modifier.align(Alignment.CenterEnd).safeDrawingPadding().padding(end = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                         horizontalAlignment = Alignment.End) {
                         val small = PaddingValues(horizontal = 12.dp)
                         FilledTonalButton(onClick = { searching = !searching; query = "" },
                             contentPadding = small) { Text(if (searching) "✕" else "🔍") }
-                        FilledTonalButton(onClick = { clear(); bones = !bones; show { inLayer(it) } },
+                        FilledTonalButton(onClick = { multiSelect = !multiSelect; if (!multiSelect) clear() },
+                            contentPadding = small) { Text(if (multiSelect) "Multi ✓" else "Multi") }
+                        FilledTonalButton(onClick = { clear(); bones = !bones; refresh() },
                             contentPadding = small) { Text(if (bones) "Bones ✓" else "Bones") }
-                        FilledTonalButton(onClick = { clear(); viscera = !viscera; show { inLayer(it) } },
+                        FilledTonalButton(onClick = { clear(); viscera = !viscera; refresh() },
                             contentPadding = small) { Text(if (viscera) "Viscera ✓" else "Viscera") }
                         if (label.isNotEmpty()) {
                             FilledTonalButton(onClick = {
-                                val s = marks.map { it.entity }.toSet(); show { it !in s && inLayer(it) }; clear()
+                                hidden.addAll(marks.map { it.entity }); clear(); refresh()
                             }, contentPadding = small) { Text("Hide") }
                             FilledTonalButton(onClick = {
-                                val s = marks.map { it.entity }.toSet(); show { it in s }
+                                isolated.clear(); isolated.addAll(marks.map { it.entity }); refresh()
                             }, contentPadding = small) { Text("Isolate") }
                         }
                         FilledTonalButton(onClick = {
-                            bones = true; viscera = true; clear(); show { true }
+                            bones = true; viscera = true; multiSelect = false
+                            hidden.clear(); isolated.clear(); clear(); refresh()
                             yaw = 0f; pitch = 0f; panX = 0f; panY = 0f; distance = 1.3f
                         }, contentPadding = small) { Text("Show all") }
                     }
