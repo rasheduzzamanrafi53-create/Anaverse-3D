@@ -50,7 +50,7 @@ class MainActivity : ComponentActivity() {
             var pitch by remember { mutableFloatStateOf(0f) }
             var panX by remember { mutableFloatStateOf(0f) }
             var panY by remember { mutableFloatStateOf(0f) }
-            var distance by remember { mutableFloatStateOf(1.3f) }
+            var zoom by remember { mutableFloatStateOf(1f) }
             var label by remember { mutableStateOf("") }
             var query by remember { mutableStateOf("") }
             var searching by remember { mutableStateOf(false) }
@@ -61,12 +61,16 @@ class MainActivity : ComponentActivity() {
             val isolated = remember { mutableSetOf<Int>() }
             val marks = remember { mutableListOf<Mark>() }
 
+            fun moveCamera() {
+                camera.position = Position(panX, panY, 1.3f)
+                view.camera?.setScaling(zoom.toDouble(), zoom.toDouble())
+                invalidator.requestRender()
+            }
             SideEffect {
                 view.isShadowingEnabled = false
                 view.ambientOcclusionOptions = view.ambientOcclusionOptions.apply { enabled = false }
                 view.bloomOptions = view.bloomOptions.apply { enabled = false }
-                camera.position = Position(panX, panY, distance)
-                invalidator.requestRender()
+                moveCamera()
             }
 
             fun nameOf(entity: Int): String? {
@@ -155,10 +159,11 @@ class MainActivity : ComponentActivity() {
                                 val move = event.calculatePan()
                                 if (fingers >= 2) {
                                     multi = true
-                                    val unit = 0.85f * distance / size.height
-                                    panX -= move.x * unit
-                                    panY += move.y * unit
-                                    distance = (distance * event.calculateZoom()).coerceIn(0.15f, 3f)
+                                    zoom = (zoom * event.calculateZoom()).coerceIn(0.8f, 15f)
+                                    val unit = 0.85f * 1.3f / size.height / zoom
+                                    panX = (panX - move.x * unit).coerceIn(-0.4f, 0.4f)
+                                    panY = (panY + move.y * unit).coerceIn(-0.5f, 0.5f)
+                                    moveCamera()
                                 } else if (fingers == 1 && !multi) {
                                     travelled += move.getDistance()
                                     if (travelled > viewConfiguration.touchSlop) {
@@ -216,7 +221,8 @@ class MainActivity : ComponentActivity() {
                         FilledTonalButton(onClick = {
                             bones = true; viscera = true; multiSelect = false
                             hidden.clear(); isolated.clear(); clear(); refresh()
-                            yaw = 0f; pitch = 0f; panX = 0f; panY = 0f; distance = 1.3f
+                            yaw = 0f; pitch = 0f; panX = 0f; panY = 0f; zoom = 1f
+                            moveCamera()
                         }, contentPadding = small) { Text("Show all") }
                     }
                     Text("BodyParts3D, © The Database Center for Life Science, CC BY 4.0 (converted)",
