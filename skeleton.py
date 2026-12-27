@@ -1,4 +1,4 @@
-# VERSION 10
+# VERSION 11
 import importlib, io, json, re, subprocess, sys, time, zipfile
 from collections import Counter
 from pathlib import Path
@@ -84,12 +84,12 @@ SUB = {
     "heart": ["right atrium", "left atrium", "right ventricle", "left ventricle"],
     "stomach": ["fundus of stomach", "body of stomach", "pylorus"],
     "brain": ["cerebellum", "pons", "medulla oblongata", "midbrain", "thalamus", "hypothalamus",
-              "corpus callosum", "frontal lobe", "parietal lobe", "temporal lobe", "occipital lobe"],
+              "corpus callosum", "frontal lobe", "parietal lobe", "temporal lobe", "occipital lobe", "spinal cord"],
 }
 vessel = re.compile(r"\bartery\b|\bvein\b|aorta|arterial|venous|vena cava")
 organ_of = {}
 def assign(organ, f, title, side):
-    if f in ids or (organ != "heart" and organ != "lung" and vessel.search(names.get(f, "").lower())):
+    if f in ids or (organ not in ("heart", "lung") and vessel.search(names.get(f, "").lower())):
         return
     label = title + (" (" + side + ")" if side else "")
     if side or f not in organ_of or organ_of[f][1].split(" (")[0] != title:
@@ -111,7 +111,11 @@ for organ, subs in SUB.items():
                 found.append(sub)
 print("subparts found:", sorted(set(found)))
 
-COLORS = {"Arteries": [200, 30, 35], "Veins": [45, 80, 190], "Lymph": [90, 170, 80]}
+COLORS = {"Arteries": [200, 30, 35], "Veins": [45, 80, 190], "Lymph": [90, 170, 80], "Muscles": [165, 65, 60]}
+muscle_ids = {f for name, fj in rows + parts if name.lower() in ("muscle organ", "skeletal muscle organ") for f in fj}
+muscle = re.compile(r"\bmuscle\b|deltoid|gluteus|biceps|triceps|trapezius|pectoralis|latissimus|diaphragm")
+for f in muscle_ids:
+    names.setdefault(f, "muscle")
 system = {}
 for f, n in names.items():
     n = n.lower()
@@ -123,6 +127,9 @@ for f, n in names.items():
         system[f] = "Arteries"
     elif re.search(r"\bvein\b|vena cava|venous", n):
         system[f] = "Veins"
+    elif f in muscle_ids or muscle.search(n):
+        system[f] = "Muscles"
+print("system parts:", Counter(system.values()))
 
 ORD = "first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth".split()
 NTH = "1st 2nd 3rd 4th 5th 6th 7th 8th 9th 10th 11th 12th".split()
@@ -159,7 +166,10 @@ for zname in ZIPS:
                 m.merge_vertices(merge_norm=True, merge_tex=True)
                 limit = 600 if key in system else 1000
                 if len(m.faces) > limit:
-                    target = len(m.faces) // 4 if key in system else min(len(m.faces) // 2, 5000)
+                    if key in system:
+                        target = len(m.faces) // (6 if system[key] == "Muscles" else 4)
+                    else:
+                        target = min(len(m.faces) // 2, 5000)
                     m = m.simplify_quadric_decimation(face_count=max(limit, target))
                 if key in system:
                     paint(m, COLORS[system[key]])
@@ -324,7 +334,7 @@ for anchor in (mark, credit, vis, button, reset, column):
         sys.exit("MainActivity.kt is not the expected version: " + anchor)
 ui = ui.replace(vis, """val layer = layers[nameOf(it)]
                     val inLayer = if (layer != null) layer !in off else if (nameOf(it) in organs) viscera else bones""")
-ui = ui.replace(button, """listOf("Arteries", "Veins", "Lymph").forEach { n ->
+ui = ui.replace(button, """listOf("Muscles", "Arteries", "Veins", "Lymph").forEach { n ->
                             FilledTonalButton(onClick = { clear(); if (n in off) off.remove(n) else off.add(n); refresh() },
                                 contentPadding = small) { Text(if (n in off) n else "$n ✓") }
                         }
