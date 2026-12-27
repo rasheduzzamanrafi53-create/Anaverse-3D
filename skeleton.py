@@ -1,9 +1,8 @@
-# VERSION 9
+# VERSION 10
 import importlib, io, json, re, subprocess, sys, time, zipfile
 from collections import Counter
 from pathlib import Path
 import numpy as np
-
 subprocess.run([sys.executable, "-m", "pip", "install", "--break-system-packages", "fast-simplification"], check=True)
 importlib.invalidate_caches()
 import trimesh
@@ -16,7 +15,6 @@ def get(url, f):
             return
         if code == 33:
             Path(f).unlink(missing_ok=True)
-        print("retry", f, attempt + 1, flush=True)
         time.sleep(5)
     sys.exit("Download failed: " + f)
 
@@ -36,12 +34,15 @@ def read(path):
         if fj and texts:
             out.append((texts[0], fj))
     return out
-
-rows = read("isa_element_parts.txt")
-parts = read("partof_element_parts.txt")
+rows, parts = read("isa_element_parts.txt"), read("partof_element_parts.txt")
 count = Counter()
 for name, fj in rows:
     count[name] += len(fj)
+
+def split(name):
+    n = name.lower()
+    side = re.search(r"\b(right|left)\b", n)
+    return re.sub(r"\b(right|left)\b\s*", "", n).strip(), side.group(1).capitalize() if side else ""
 
 ids, soft_ids, extra = set(), set(), {}
 for name, fj in rows:
@@ -51,31 +52,9 @@ for name, fj in rows:
     if n in ("bone organ", "tooth") or re.search(r"sternum|manubrium|xiphoid|costal cartilage", n):
         ids.update(fj)
 for name, fj in parts:
-    if re.match(r"(right |left )?\w+ costal cartilage$", name.lower()):
-        ids.update(fj)
-        soft_ids.update(fj)
+    if re.match(r"\w+ costal cartilage$", split(name)[0]):
+        ids.update(fj); soft_ids.update(fj)
         extra.update({f: name for f in fj})
-if not ids:
-    sys.exit("No bones found")
-
-ORGANS = {
-    "heart": [190, 40, 45], "lung": [225, 140, 150], "trachea": [180, 220, 245],
-    "esophagus": [200, 110, 90], "liver": [125, 50, 35], "gallbladder": [70, 140, 60],
-    "stomach": [225, 150, 120], "spleen": [110, 40, 90], "pancreas": [230, 190, 90],
-    "small intestine": [235, 165, 140], "large intestine": [190, 130, 100],
-    "kidney": [150, 60, 45], "urinary bladder": [220, 200, 90],
-}
-organ_of = {}
-for organ in ORGANS:
-    for name, fj in rows + parts:
-        n = name.lower()
-        side = re.search(r"\b(right|left)\b", n)
-        if re.sub(r"\b(right|left)\b\s*", "", n).strip() == organ:
-            title = "Bronchial tree and vessels" if organ == "lung" else organ.capitalize()
-            label = title + (" (" + side.group(1).capitalize() + ")" if side else "")
-            for f in fj:
-                if f not in ids and (side or f not in organ_of or organ_of[f][0] != organ):
-                    organ_of[f] = (organ, label)
 
 generic = re.compile(r"\b(zone|organ|region|segment|subdivision)\b", re.I)
 def rank(x):
@@ -86,6 +65,51 @@ for name, fj in rows:
         if f not in names or rank(name) < rank(names[f]):
             names[f] = name
 names.update(extra)
+
+ORGANS = {
+    "heart": [190, 40, 45], "lung": [225, 140, 150], "trachea": [180, 220, 245],
+    "esophagus": [200, 110, 90], "liver": [125, 50, 35], "gallbladder": [70, 140, 60],
+    "stomach": [225, 150, 120], "spleen": [110, 40, 90], "pancreas": [230, 190, 90],
+    "small intestine": [235, 165, 140], "large intestine": [190, 130, 100],
+    "kidney": [150, 60, 45], "urinary bladder": [220, 200, 90], "ureter": [215, 185, 110],
+    "urethra": [210, 160, 120], "brain": [215, 175, 170], "eyeball": [235, 235, 240],
+    "ear": [225, 175, 145], "testis": [225, 195, 175], "epididymis": [200, 160, 130],
+    "prostate": [170, 110, 90], "seminal vesicle": [205, 170, 120],
+    "deferent duct": [220, 200, 160], "penis": [215, 155, 135],
+}
+SUB = {
+    "small intestine": ["duodenum", "jejunum", "ileum"],
+    "large intestine": ["cecum", "caecum", "vermiform appendix", "appendix", "ascending colon",
+                        "transverse colon", "descending colon", "sigmoid colon", "rectum"],
+    "heart": ["right atrium", "left atrium", "right ventricle", "left ventricle"],
+    "stomach": ["fundus of stomach", "body of stomach", "pylorus"],
+    "brain": ["cerebellum", "pons", "medulla oblongata", "midbrain", "thalamus", "hypothalamus",
+              "corpus callosum", "frontal lobe", "parietal lobe", "temporal lobe", "occipital lobe"],
+}
+vessel = re.compile(r"\bartery\b|\bvein\b|aorta|arterial|venous|vena cava")
+organ_of = {}
+def assign(organ, f, title, side):
+    if f in ids or (organ != "heart" and organ != "lung" and vessel.search(names.get(f, "").lower())):
+        return
+    label = title + (" (" + side + ")" if side else "")
+    if side or f not in organ_of or organ_of[f][1].split(" (")[0] != title:
+        organ_of[f] = (organ, label)
+for organ in ORGANS:
+    for name, fj in rows + parts:
+        base, side = split(name)
+        if base == organ:
+            for f in fj:
+                assign(organ, f, "Bronchial tree and vessels" if organ == "lung" else organ.capitalize(), side)
+found = []
+for organ, subs in SUB.items():
+    for sub in subs:
+        for name, fj in rows + parts:
+            base, side = split(name)
+            if base == sub:
+                for f in fj:
+                    assign(organ, f, sub.capitalize(), side)
+                found.append(sub)
+print("subparts found:", sorted(set(found)))
 
 COLORS = {"Arteries": [200, 30, 35], "Veins": [45, 80, 190], "Lymph": [90, 170, 80]}
 system = {}
@@ -99,14 +123,11 @@ for f, n in names.items():
         system[f] = "Arteries"
     elif re.search(r"\bvein\b|vena cava|venous", n):
         system[f] = "Veins"
-print("vessel parts:", Counter(system.values()))
 
 ORD = "first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth".split()
 NTH = "1st 2nd 3rd 4th 5th 6th 7th 8th 9th 10th 11th 12th".split()
 def textbook(name):
-    n = name.lower().strip()
-    side = re.search(r"\b(right|left)\b", n)
-    n = re.sub(r"\b(right|left)\b\s*", "", n).strip()
+    n, side = split(name)
     v = re.match(r"(\w+) (cervical|thoracic|lumbar) vertebra$", n)
     if v and v.group(1) in ORD:
         c = v.group(2)[0].upper() + str(ORD.index(v.group(1)) + 1)
@@ -119,7 +140,7 @@ def textbook(name):
     if n == "manubrium":
         n = "manubrium sterni"
     n = n[:1].upper() + n[1:]
-    return n + (" (" + side.group(1).capitalize() + ")" if side else "")
+    return n + (" (" + side + ")" if side else "")
 
 mats = {}
 def paint(m, rgb):
@@ -136,17 +157,16 @@ for zname in ZIPS:
             if path.endswith(".obj") and key in wanted and key not in meshes:
                 m = trimesh.load(io.BytesIO(z.read(path)), file_type="obj", force="mesh")
                 m.merge_vertices(merge_norm=True, merge_tex=True)
+                limit = 600 if key in system else 1000
+                if len(m.faces) > limit:
+                    target = len(m.faces) // 4 if key in system else min(len(m.faces) // 2, 5000)
+                    m = m.simplify_quadric_decimation(face_count=max(limit, target))
                 if key in system:
-                    if len(m.faces) > 600:
-                        m = m.simplify_quadric_decimation(face_count=max(600, len(m.faces) // 4))
                     paint(m, COLORS[system[key]])
+                elif key in organ_of:
+                    paint(m, ORGANS[organ_of[key][0]])
                 else:
-                    if len(m.faces) > 1000:
-                        m = m.simplify_quadric_decimation(face_count=max(1000, min(len(m.faces) // 2, 6000)))
-                    if key in organ_of:
-                        paint(m, ORGANS[organ_of[key][0]])
-                    else:
-                        paint(m, [180, 220, 245] if key in soft_ids else [232, 218, 184])
+                    paint(m, [180, 220, 245] if key in soft_ids else [232, 218, 184])
                 meshes[key] = m
 if not meshes:
     sys.exit("OBJ files not matched")
@@ -159,22 +179,13 @@ S = np.diag([0.001, 0.001, 0.001, 1.0])
 for m in meshes.values():
     m.apply_transform(S @ T)
 
-custom = {}
-if Path("custom_names.txt").exists():
-    for line in Path("custom_names.txt").read_text(encoding="utf-8").splitlines():
-        if "=" in line:
-            old, new = line.split("=", 1)
-            custom[old.strip().lower()] = new.strip()
 final, organ_names, layers = {}, set(), {}
 for k in meshes:
-    n = organ_of[k][1] if k in organ_of else textbook(names.get(k, k))
-    final[k] = custom.get(n.lower(), n)
+    final[k] = organ_of[k][1] if k in organ_of else textbook(names.get(k, k))
     if k in organ_of:
         organ_names.add(final[k])
     if k in system:
         layers[final[k]] = system[k]
-
-# join vessel pieces that share a name (fewer objects, less lag)
 pieces = {}
 for k in [k for k in meshes if k in system]:
     pieces.setdefault(final[k], []).append(k)
@@ -182,35 +193,12 @@ for i, (label, keys) in enumerate(pieces.items()):
     m = trimesh.util.concatenate([meshes[k] for k in keys])
     paint(m, COLORS[layers[label]])
     for k in keys:
-        del meshes[k]
-        del final[k]
-    meshes["VES" + str(i)] = m
-    final["VES" + str(i)] = label
+        del meshes[k], final[k]
+    meshes["VES" + str(i)], final["VES" + str(i)] = m, label
 
-# Costal arch: join cartilages 8, 9, 10 to the one above
 def verts(label):
     found = [meshes[k].vertices for k in meshes if final[k].lower() == label.lower()]
     return np.vstack(found) if found else np.empty((0, 3))
-
-def tube(p, c, q, radius=0.0038, steps=14, sides=8):
-    t = np.linspace(0, 1, steps)[:, None]
-    path = (1 - t) ** 2 * p + 2 * (1 - t) * t * c + t ** 2 * q
-    v, faces = [], []
-    for i in range(steps):
-        d = path[min(i + 1, steps - 1)] - path[max(i - 1, 0)]
-        d = d / np.linalg.norm(d)
-        u = np.cross(d, [0, 0, 1])
-        u = u / np.linalg.norm(u)
-        w = np.cross(d, u)
-        for j in range(sides):
-            a = 2 * np.pi * j / sides
-            v.append(path[i] + radius * (np.cos(a) * u + np.sin(a) * w))
-    for i in range(steps - 1):
-        for j in range(sides):
-            a, b = i * sides + j, i * sides + (j + 1) % sides
-            faces += [[a, b, a + sides], [b, b + sides, a + sides]]
-    return trimesh.Trimesh(np.array(v), np.array(faces), process=False)
-
 mx = verts("Body of sternum")
 mx = mx[:, 0].mean() if len(mx) else 0.0
 for side in ("Right", "Left"):
@@ -220,10 +208,8 @@ for side in ("Right", "Left"):
         up = verts(NTH[num - 2] + " costal cartilage (" + side + ")")
         if not len(up):
             up = verts(NTH[num - 2] + " rib (" + side + ")")
-        if not len(rib) or not len(up):
-            continue
         base = own if len(own) else rib
-        if cKDTree(up).query(base)[0].min() < 0.006:
+        if not len(base) or not len(up) or cKDTree(up).query(base)[0].min() < 0.006:
             continue
         front = base[base[:, 2] > np.median(base[:, 2])]
         tip = front[np.argmin(np.abs(front[:, 0] - mx))]
@@ -231,45 +217,18 @@ for side in ("Right", "Left"):
         inner = up[np.abs(up[:, 0] - mx) < abs(tip[0] - mx) - 0.012]
         pool = inner if len(inner) else up
         end = pool[np.argmin(np.linalg.norm(pool - tip, axis=1))]
-        ctrl = (tip + end) / 2 - [0, 0.25 * abs(end[1] - tip[1]), 0]
-        m = tube(tip, ctrl, end)
+        ball = trimesh.creation.icosphere(subdivisions=1, radius=0.0038)
+        m = trimesh.util.concatenate([trimesh.creation.cylinder(radius=0.0038, segment=[tip, end], sections=8),
+                                      ball.copy().apply_translation(tip), ball.copy().apply_translation(end)])
         paint(m, [180, 220, 245])
         key = "CART" + str(num) + side
-        meshes[key] = m
-        final[key] = NTH[num - 1] + " costal cartilage (" + side + ")"
+        meshes[key], final[key] = m, NTH[num - 1] + " costal cartilage (" + side + ")"
 
-# Rib cage inner wall
-ribs = np.vstack([meshes[k].vertices for k in meshes
-                  if k not in system and re.search(r"\brib\b|costal cartilage", final[k].lower())])
-rlo, rhi = ribs.min(axis=0), ribs.max(axis=0)
-cx, cz = (rlo[0] + rhi[0]) / 2, (rlo[2] + rhi[2]) / 2
-H, A = 24, 36
-def cells(v):
-    h = np.clip(((v[:, 1] - rlo[1]) / (rhi[1] - rlo[1]) * H).astype(int), 0, H - 1)
-    a = ((np.arctan2(v[:, 2] - cz, v[:, 0] - cx) + np.pi) / (2 * np.pi) * A).astype(int) % A
-    return h, a
-radius = np.hypot(ribs[:, 0] - cx, ribs[:, 2] - cz)
-h, a = cells(ribs)
-limit = np.full((H, A), np.nan)
-for i in range(H):
-    for j in range(A):
-        r = radius[(h == i) & (a == j)]
-        if len(r):
-            limit[i, j] = np.percentile(r, 10) * 0.95
-idx = np.arange(A)
-for i in range(H):
-    ok = ~np.isnan(limit[i])
-    if ok.any():
-        limit[i] = np.interp(idx, idx[ok], limit[i][ok], period=A)
-for j in range(A):
-    ok = ~np.isnan(limit[:, j])
-    limit[:, j] = np.interp(np.arange(H), np.arange(H)[ok], limit[:, j][ok])
-
-# Lung lobes from HuBMAP
+# Lungs: same shape, uniform scale only
 def lobe_name(side, text):
-    if "basal" in text or "lower lobe" in text or "inferior lobe" in text:
+    if re.search(r"basal|lower lobe|inferior lobe", text):
         part = "lower"
-    elif "lingul" in text or "upper lobe" in text or "superior lobe" in text:
+    elif re.search(r"lingul|upper lobe|superior lobe", text):
         part = "upper"
     elif "middle" in text:
         part = "middle"
@@ -280,7 +239,6 @@ def lobe_name(side, text):
     else:
         part = "upper"
     return side + " lung, " + part + " lobe"
-
 hra = trimesh.load("lung.glb", force="scene")
 groups = {}
 for node in hra.graph.nodes_geometry:
@@ -296,68 +254,63 @@ for node in hra.graph.nodes_geometry:
 if not groups:
     sys.exit("No lung lobes found")
 lobes = {k: trimesh.util.concatenate(v) for k, v in groups.items()}
-
 right = np.mean([m.centroid[0] for k, m in lobes.items() if k.startswith("Right")])
 left = np.mean([m.centroid[0] for k, m in lobes.items() if k.startswith("Left")])
 if right > left:
     for m in lobes.values():
         m.apply_transform(trimesh.transformations.rotation_matrix(np.pi, [0, 1, 0]))
+ribs = np.vstack([meshes[k].vertices for k in meshes
+                  if k not in system and re.search(r"\brib\b|costal cartilage", final[k].lower())])
+rlo, rhi = ribs.min(axis=0), ribs.max(axis=0)
 a0 = np.min([m.bounds[0] for m in lobes.values()], axis=0)
 b0 = np.max([m.bounds[1] for m in lobes.values()], axis=0)
 size = rhi - rlo
-low = np.array([cx - size[0] * 0.43, rlo[1] + size[1] * 0.2, cz - size[2] * 0.42])
-high = np.array([cx + size[0] * 0.43, rhi[1] + size[1] * 0.02, cz + size[2] * 0.42])
+scale = np.min(size * [0.8, 0.78, 0.72] / (b0 - a0))
+target = (rlo + rhi) / 2
+target[1] = rhi[1] - (b0[1] - a0[1]) * scale / 2
 for i, (label, m) in enumerate(sorted(lobes.items())):
-    m.vertices = low + (m.vertices - a0) / (b0 - a0) * (high - low)
-    m.merge_vertices(merge_norm=True, merge_tex=True)
-    if len(m.faces) > 6000:
-        m = m.simplify_quadric_decimation(face_count=6000)
-    v = m.vertices.copy()
-    hh, aa = cells(v)
-    r = np.hypot(v[:, 0] - cx, v[:, 2] - cz)
-    k = np.minimum(1.0, limit[hh, aa] / np.maximum(r, 1e-9))
-    v[:, 0] = cx + (v[:, 0] - cx) * k
-    v[:, 2] = cz + (v[:, 2] - cz) * k
-    m.vertices = v
+    m.vertices = (m.vertices - (a0 + b0) / 2) * scale + target
     paint(m, [215, 145, 150])
-    key = "LUNG" + str(i)
-    meshes[key] = m
-    final[key] = custom.get(label.lower(), label)
-    organ_names.add(final[key])
+    meshes["LUNG" + str(i)], final["LUNG" + str(i)] = m, label
+    organ_names.add(label)
 
-# Trim bronchi and vessels that stick out of the lungs
 lung = trimesh.util.concatenate([meshes[k] for k in meshes if k.startswith("LUNG")])
-kd = cKDTree(lung.vertices)
-normals = lung.vertex_normals
-mid = (lung.bounds[0][0] + lung.bounds[1][0]) / 2
+kd, normals = cKDTree(lung.vertices), lung.vertex_normals
+mid = lung.bounds[:, 0].mean()
 half = (lung.bounds[1][0] - lung.bounds[0][0]) / 2
 for key in [k for k in meshes if k in organ_of and organ_of[k][0] == "lung"]:
     m = meshes[key]
     _, near = kd.query(m.vertices)
     outside = np.einsum("ij,ij->i", m.vertices - lung.vertices[near], normals[near]) > -0.002
-    away = np.abs(m.vertices[:, 0] - mid) > half * 0.25
-    keep = ~(outside & away)[m.faces].any(axis=1)
+    keep = ~(outside & (np.abs(m.vertices[:, 0] - mid) > half * 0.25))[m.faces].any(axis=1)
     if keep.any():
         m.update_faces(keep)
         m.remove_unreferenced_vertices()
         paint(m, ORGANS["lung"])
     else:
-        del meshes[key]
-        del final[key]
+        del meshes[key], final[key]
+
+if Path("custom_names.txt").exists():
+    custom = dict(l.split("=", 1) for l in Path("custom_names.txt").read_text(encoding="utf-8").splitlines() if "=" in l)
+    custom = {a.strip().lower(): b.strip() for a, b in custom.items()}
+    for k in final:
+        old = final[k]
+        final[k] = custom.get(old.lower(), old)
+        if old in organ_names:
+            organ_names.add(final[k])
+        if old in layers:
+            layers[final[k]] = layers[old]
 
 scene = trimesh.Scene()
 for key, m in meshes.items():
     scene.add_geometry(m, node_name=key, geom_name=key)
-
 assets = Path("app/src/main/assets")
-(assets / "models/model.glb").write_bytes(
-    trimesh.exchange.gltf.export_glb(scene, include_normals=True))
+(assets / "models/model.glb").write_bytes(trimesh.exchange.gltf.export_glb(scene, include_normals=True))
 (assets / "names.json").write_text(json.dumps(final))
 (assets / "organs.json").write_text(json.dumps(sorted(organ_names)))
 (assets / "layers.json").write_text(json.dumps(layers))
-info_file = Path("info.txt")
-(assets / "info.txt").write_text(
-    info_file.read_text(encoding="utf-8") if info_file.exists() else "", encoding="utf-8")
+info = Path("info.txt")
+(assets / "info.txt").write_text(info.read_text(encoding="utf-8") if info.exists() else "", encoding="utf-8")
 
 ui = Path("MainActivity.kt").read_text(encoding="utf-8")
 mark = "val marks = remember { mutableListOf<Mark>() }\n"
@@ -415,6 +368,5 @@ ui = ui.replace(credit, """if (label.isNotEmpty()) {
                     }
                     """ + credit)
 Path("app/src/main/java/com/anaverse3d/app/MainActivity.kt").write_text(ui, encoding="utf-8")
-
 with open("app/build.gradle.kts", "a") as f:
     f.write('\nandroid { buildTypes { getByName("debug") { isDebuggable = false } } }\n')
