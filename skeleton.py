@@ -1,4 +1,4 @@
-# VERSION 5
+# VERSION 6
 import importlib, io, json, re, subprocess, sys, time, zipfile
 from collections import Counter
 from pathlib import Path
@@ -8,20 +8,22 @@ subprocess.run([sys.executable, "-m", "pip", "install", "--break-system-packages
 importlib.invalidate_caches()
 import trimesh
 
+def get(url, f):
+    for attempt in range(40):
+        code = subprocess.run(["curl", "-fsSL", "--http1.1", "-C", "-", "-o", f, url]).returncode
+        if code == 0:
+            return
+        if code == 33:
+            Path(f).unlink(missing_ok=True)
+        print("retry", f, attempt + 1, flush=True)
+        time.sleep(5)
+    sys.exit("Download failed: " + f)
+
 BASE = "https://dbarchive.biosciencedbc.jp/data/bodyparts3d/LATEST/"
 ZIPS = ["isa_BP3D_4.0_obj_99.zip", "partof_BP3D_4.0_obj_99.zip"]
 for f in ["isa_element_parts.txt", "partof_element_parts.txt"] + ZIPS:
-    for attempt in range(40):
-        code = subprocess.run(["curl", "-fsSL", "--http1.1", "-C", "-", "-o", f, BASE + f]).returncode
-        if code == 0:
-            break
-        if code == 33:
-            Path(f).unlink(missing_ok=True)
-        size = Path(f).stat().st_size if Path(f).exists() else 0
-        print("retry", f, attempt + 1, "bytes:", size, flush=True)
-        time.sleep(5)
-    else:
-        sys.exit("Download failed: " + f)
+    get(BASE + f, f)
+get("https://ccf-ontology.hubmapconsortium.org/objects/v1.2/VH_M_Lung.glb", "lung.glb")
 
 ID = re.compile(r"^(FMA|BP|FJ)\d+M?$")
 def read(path):
@@ -57,18 +59,17 @@ ORGANS = {
     "small intestine": [235, 165, 140], "large intestine": [190, 130, 100],
     "kidney": [150, 60, 45], "urinary bladder": [220, 200, 90],
 }
-organ_of, found = {}, set()
+organ_of = {}
 for organ in ORGANS:
     for name, fj in rows + parts:
         n = name.lower()
         side = re.search(r"\b(right|left)\b", n)
         if re.sub(r"\b(right|left)\b\s*", "", n).strip() == organ:
-            label = organ.capitalize() + (" (" + side.group(1).capitalize() + ")" if side else "")
+            title = "Bronchial tree and vessels" if organ == "lung" else organ.capitalize()
+            label = title + (" (" + side.group(1).capitalize() + ")" if side else "")
             for f in fj:
                 if f not in ids and (side or f not in organ_of or organ_of[f][0] != organ):
                     organ_of[f] = (organ, label)
-            found.add(organ)
-print("organs MISSING:", sorted(set(ORGANS) - found))
 
 generic = re.compile(r"\b(zone|organ|region|segment|subdivision)\b", re.I)
 def rank(x):
@@ -131,10 +132,8 @@ hi = np.max([m.bounds[1] for m in meshes.values()], axis=0)
 T = trimesh.transformations.rotation_matrix(-np.pi / 2, [1, 0, 0])
 T = T @ trimesh.transformations.translation_matrix(-(lo + hi) / 2)
 S = np.diag([0.001, 0.001, 0.001, 1.0])
-scene = trimesh.Scene()
-for key, m in meshes.items():
+for m in meshes.values():
     m.apply_transform(S @ T)
-    scene.add_geometry(m, node_name=key, geom_name=key)
 
 custom = {}
 if Path("custom_names.txt").exists():
@@ -148,6 +147,54 @@ for k in meshes:
     final[k] = custom.get(n.lower(), n)
     if k in organ_of:
         organ_names.add(final[k])
+
+# Lung lobes from HuBMAP, fitted around the bronchial tree
+hra = trimesh.load("lung.glb", force="scene")
+lobes = []
+for node in hra.graph.nodes_geometry:
+    mat4, geom = hra.graph[node]
+    text = (node + " " + geom).lower().replace("_", " ")
+    print("HRA node:", node)
+    if re.search(r"bronch(?!opulmonary)|trachea|arter|vein|hilum|pleura", text):
+        continue
+    m = hra.geometry[geom].copy()
+    m.apply_transform(mat4)
+    side = "Right" if re.search(r"right| r ", text) else "Left" if re.search(r"left| l ", text) else ""
+    lobe = re.search(r"(upper|superior|middle|lower|inferior) lobe", text)
+    if lobe:
+        word = {"superior": "upper", "inferior": "lower"}.get(lobe.group(1), lobe.group(1))
+        label = side + " lung, " + word + " lobe"
+    else:
+        label = node.replace("VH_M_", "").replace("_", " ")
+    lobes.append((side, label.strip().capitalize(), m))
+tree = [meshes[k] for k in meshes if k in organ_of and organ_of[k][0] == "lung"]
+if lobes and tree:
+    r = [m.centroid[0] for s, _, m in lobes if s == "Right"]
+    l = [m.centroid[0] for s, _, m in lobes if s == "Left"]
+    if r and l and np.mean(r) > np.mean(l):
+        flip = trimesh.transformations.rotation_matrix(np.pi, [0, 1, 0])
+        for _, _, m in lobes:
+            m.apply_transform(flip)
+    a = np.min([m.bounds[0] for _, _, m in lobes], axis=0)
+    b = np.max([m.bounds[1] for _, _, m in lobes], axis=0)
+    c = np.min([m.bounds[0] for m in tree], axis=0)
+    d = np.max([m.bounds[1] for m in tree], axis=0)
+    scale = (d - c) * 1.12 / (b - a)
+    for i, (_, label, m) in enumerate(lobes):
+        m.vertices = (m.vertices - (a + b) / 2) * scale + (c + d) / 2
+        if len(m.faces) > 5000:
+            m = m.simplify_quadric_decimation(face_count=5000)
+        m.visual = trimesh.visual.TextureVisuals(material=material([215, 145, 150]))
+        key = "LUNG" + str(i)
+        meshes[key] = m
+        final[key] = custom.get(label.lower(), label)
+        organ_names.add(final[key])
+else:
+    sys.exit("No lung lobes found")
+
+scene = trimesh.Scene()
+for key, m in meshes.items():
+    scene.add_geometry(m, node_name=key, geom_name=key)
 
 assets = Path("app/src/main/assets")
 (assets / "models/model.glb").write_bytes(
@@ -163,6 +210,7 @@ mark = "val marks = remember { mutableListOf<Mark>() }\n"
 credit = 'Text("BodyParts3D,'
 if mark not in ui or credit not in ui:
     sys.exit("MainActivity.kt is not the expected version")
+ui = ui.replace("CC BY 4.0 (converted)", "CC BY 4.0 · Lungs: HuBMAP HRA, CC BY 4.0 (fitted)")
 ui = ui.replace("import androidx.compose.foundation.clickable\n", """import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
