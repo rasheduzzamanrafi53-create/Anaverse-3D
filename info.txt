@@ -1,0 +1,132 @@
+[Femur]
+• Longest bone; head, neck, trochanters, shaft, condyles
+• Insertions: gluteus medius/minimus (greater trochanter), iliopsoas (lesser trochanter), gluteus maximus, adductors
+• Origins: vasti, gastrocnemius, popliteus
+• Artery: medial and lateral circumflex femoral, nutrient from profunda
+• Vein: femoral, profunda femoris
+• Clinical: neck fracture, avascular necrosis of head
+[Humerus]
+• Greater tubercle: supraspinatus, infraspinatus, teres minor; lesser: subscapularis
+• Shaft: deltoid, brachialis, triceps, coracobrachialis
+• Nerves: axillary (surgical neck), radial (groove), ulnar (medial epicondyle)
+• Artery: circumflex humeral, profunda brachii
+• Clinical: wrist drop, supracondylar fracture
+[Clavicle]
+• First bone to ossify; no medullary cavity
+• Muscles: pectoralis major, deltoid, trapezius, sternocleidomastoid, subclavius
+• Nerve: supraclavicular; artery: suprascapular
+• Clinical: fracture at junction of medial two-thirds and lateral third
+[Scapula]
+• Ribs 2-7; spine, acromion, coracoid, glenoid cavity
+• Muscles: rotator cuff, deltoid, trapezius, serratus anterior
+• Clinical: winging (long thoracic nerve)
+[Radius]
+• Lateral; head, neck, tuberosity, styloid
+• Muscles: biceps, supinator, pronators, brachioradialis
+• Clinical: Colles fracture
+[Ulna]
+• Medial; olecranon, coronoid, trochlear notch
+• Muscles: triceps, brachialis, anconeus
+• Clinical: Monteggia fracture
+[Hip bone]
+• Ilium, ischium, pubis; acetabulum
+• Muscles: gluteals, iliacus, hamstrings, adductors
+[Sacrum]
+• 5 fused vertebrae; promontory, foramina, hiatus
+• Clinical: caudal anaesthesia
+[Coccyx]
+• Usually 4 fused rudimentary vertebrae
+[Patella]
+• Largest sesamoid, in quadriceps tendon
+• Clinical: fracture, lateral dislocation
+[Tibia]
+• Weight bearing; condyles, tuberosity, medial malleolus
+• Clinical: lower third fracture heals slowly
+[Fibula]
+• Lateral malleolus; common peroneal nerve at neck
+• Clinical: foot drop, bone graft
+[Mandible]
+• Body, rami, condylar and coronoid processes
+• Muscles of mastication; inferior alveolar nerve
+[Frontal bone]
+• Forehead, roof of orbit, frontal sinus
+[Parietal bone]
+• Roof and side of skull; pterion
+[Occipital bone]
+• Foramen magnum, condyles
+[Temporal bone]
+• Squamous, petrous, tympanic, mastoid, styloid; middle and inner ear
+[Sphenoid bone]
+• Wings, pterygoid processes, sella turcica
+[Maxilla]
+• Upper jaw, maxillary sinus, infraorbital foramen
+[Zygomatic bone]
+• Cheek prominence, lateral wall of orbit
+[Atlas]
+• C1; no body or spine; nodding
+[Axis]
+• C2; dens; rotation; hangman fracture
+[Manubrium sterni]
+• T3-T4; jugular notch; sternal angle at lower border
+[Body of sternum]
+• T5-T9; marrow aspiration
+[Xiphoid process]
+• About T10
+[Scaphoid]
+• Commonest fractured carpal; anatomical snuffbox; avascular necrosis
+[Lunate]
+• Commonest dislocated carpal
+[Talus]
+• No muscle attachment; avascular necrosis
+[Calcaneus]
+• Largest tarsal; tendo calcaneus insertion
+[Stomach]
+• Parts: cardia, fundus, body, pylorus
+• Bed: diaphragm, spleen, left kidney, pancreas, splenic artery, transverse mesocolon
+• Arteries: gastric, gastroepiploic, short gastric
+• Veins: portal system; Nerve: vagus, T6-T10
+• Lymph: coeliac nodes; Clinical: ulcer, carcinoma
+[Liver]
+• Lobes: right, left, caudate, quadrate; 8 segments
+• Portal vein about 80%, hepatic artery 20%; hepatic veins to IVC
+• Clinical: cirrhosis, portal hypertension
+[Gallbladder]
+• Fundus, body, neck; 30-50 ml
+• Cystic artery; Calot triangle; Clinical: stones, Murphy sign
+[Spleen]
+• Ribs 9-11; splenic artery and vein
+• Clinical: rupture, Kehr sign
+[Pancreas]
+• L1-L2; head, neck, body, tail; main and accessory ducts
+• Arteries: splenic, pancreaticoduodenal
+• Clinical: pancreatitis, obstructive jaundice
+[Small intestine]
+• Duodenum, jejunum, ileum; about 6 m
+• Superior mesenteric artery; Peyer patches; Meckel diverticulum
+[Large intestine]
+• About 1.5 m; taeniae, haustra, appendices epiploicae
+• Superior and inferior mesenteric arteries
+• Clinical: appendicitis, carcinoma
+[Kidney]
+• T12-L3; right lower; hilum: vein, artery, pelvis
+• Renal artery and vein; Clinical: stones
+[Urinary bladder]
+• Apex, base, neck, trigone; vesical arteries
+• Parasympathetic S2-S4
+[Heart]
+• Middle mediastinum; apex at left 5th space
+• Coronary arteries, coronary sinus; Clinical: infarction
+[Trachea]
+• C6 to T4-T5; 16-20 C-shaped cartilages
+[Esophagus]
+• 25 cm, C6-T11; constrictions at 15, 22.5, 27.5, 40 cm
+[Right lung, upper lobe]
+• Segments: apical, posterior, anterior
+[Right lung, middle lobe]
+• Segments: lateral, medial
+[Right lung, lower lobe]
+• Superior and four basal segments
+[Left lung, upper lobe]
+• Lingula, cardiac notch
+[Left lung, lower lobe]
+• Superior and basal segments
