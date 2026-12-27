@@ -1,4 +1,4 @@
-# VERSION 8
+# VERSION 9
 import importlib, io, json, re, subprocess, sys, time, zipfile
 from collections import Counter
 from pathlib import Path
@@ -43,14 +43,13 @@ count = Counter()
 for name, fj in rows:
     count[name] += len(fj)
 
-ids, soft_ids = set(), set()
+ids, soft_ids, extra = set(), set(), {}
 for name, fj in rows:
     n = name.lower()
     if "cartilage" in n and count[name] < 40:
         soft_ids.update(fj)
     if n in ("bone organ", "tooth") or re.search(r"sternum|manubrium|xiphoid|costal cartilage", n):
         ids.update(fj)
-extra = {}
 for name, fj in parts:
     if re.match(r"(right |left )?\w+ costal cartilage$", name.lower()):
         ids.update(fj)
@@ -88,6 +87,20 @@ for name, fj in rows:
             names[f] = name
 names.update(extra)
 
+COLORS = {"Arteries": [200, 30, 35], "Veins": [45, 80, 190], "Lymph": [90, 170, 80]}
+system = {}
+for f, n in names.items():
+    n = n.lower()
+    if f in ids or f in organ_of:
+        continue
+    if re.search(r"lymph|thoracic duct|cisterna chyli|thymus|tonsil", n):
+        system[f] = "Lymph"
+    elif re.search(r"\bartery\b|aorta|arterial", n):
+        system[f] = "Arteries"
+    elif re.search(r"\bvein\b|vena cava|venous", n):
+        system[f] = "Veins"
+print("vessel parts:", Counter(system.values()))
+
 ORD = "first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth".split()
 NTH = "1st 2nd 3rd 4th 5th 6th 7th 8th 9th 10th 11th 12th".split()
 def textbook(name):
@@ -109,14 +122,13 @@ def textbook(name):
     return n + (" (" + side.group(1).capitalize() + ")" if side else "")
 
 mats = {}
-def material(rgb):
-    return mats.setdefault(tuple(rgb), trimesh.visual.material.PBRMaterial(
-        baseColorFactor=list(rgb) + [255], metallicFactor=0.0, roughnessFactor=0.7))
 def paint(m, rgb):
-    m.visual = trimesh.visual.TextureVisuals(material=material(rgb))
+    mat = mats.setdefault(tuple(rgb), trimesh.visual.material.PBRMaterial(
+        baseColorFactor=list(rgb) + [255], metallicFactor=0.0, roughnessFactor=0.7))
+    m.visual = trimesh.visual.TextureVisuals(material=mat)
 
 meshes = {}
-wanted = ids | set(organ_of)
+wanted = ids | set(organ_of) | set(system)
 for zname in ZIPS:
     with zipfile.ZipFile(zname) as z:
         for path in z.namelist():
@@ -124,12 +136,17 @@ for zname in ZIPS:
             if path.endswith(".obj") and key in wanted and key not in meshes:
                 m = trimesh.load(io.BytesIO(z.read(path)), file_type="obj", force="mesh")
                 m.merge_vertices(merge_norm=True, merge_tex=True)
-                if len(m.faces) > 1000:
-                    m = m.simplify_quadric_decimation(face_count=max(1000, min(len(m.faces) // 2, 6000)))
-                if key in organ_of:
-                    paint(m, ORGANS[organ_of[key][0]])
+                if key in system:
+                    if len(m.faces) > 600:
+                        m = m.simplify_quadric_decimation(face_count=max(600, len(m.faces) // 4))
+                    paint(m, COLORS[system[key]])
                 else:
-                    paint(m, [180, 220, 245] if key in soft_ids else [232, 218, 184])
+                    if len(m.faces) > 1000:
+                        m = m.simplify_quadric_decimation(face_count=max(1000, min(len(m.faces) // 2, 6000)))
+                    if key in organ_of:
+                        paint(m, ORGANS[organ_of[key][0]])
+                    else:
+                        paint(m, [180, 220, 245] if key in soft_ids else [232, 218, 184])
                 meshes[key] = m
 if not meshes:
     sys.exit("OBJ files not matched")
@@ -148,12 +165,27 @@ if Path("custom_names.txt").exists():
         if "=" in line:
             old, new = line.split("=", 1)
             custom[old.strip().lower()] = new.strip()
-final, organ_names = {}, set()
+final, organ_names, layers = {}, set(), {}
 for k in meshes:
     n = organ_of[k][1] if k in organ_of else textbook(names.get(k, k))
     final[k] = custom.get(n.lower(), n)
     if k in organ_of:
         organ_names.add(final[k])
+    if k in system:
+        layers[final[k]] = system[k]
+
+# join vessel pieces that share a name (fewer objects, less lag)
+pieces = {}
+for k in [k for k in meshes if k in system]:
+    pieces.setdefault(final[k], []).append(k)
+for i, (label, keys) in enumerate(pieces.items()):
+    m = trimesh.util.concatenate([meshes[k] for k in keys])
+    paint(m, COLORS[layers[label]])
+    for k in keys:
+        del meshes[k]
+        del final[k]
+    meshes["VES" + str(i)] = m
+    final["VES" + str(i)] = label
 
 # Costal arch: join cartilages 8, 9, 10 to the one above
 def verts(label):
@@ -189,7 +221,6 @@ for side in ("Right", "Left"):
         if not len(up):
             up = verts(NTH[num - 2] + " rib (" + side + ")")
         if not len(rib) or not len(up):
-            print("cannot join rib", num, side)
             continue
         base = own if len(own) else rib
         if cKDTree(up).query(base)[0].min() < 0.006:
@@ -209,7 +240,7 @@ for side in ("Right", "Left"):
 
 # Rib cage inner wall
 ribs = np.vstack([meshes[k].vertices for k in meshes
-                  if re.search(r"\brib\b|costal cartilage", final[k].lower())])
+                  if k not in system and re.search(r"\brib\b|costal cartilage", final[k].lower())])
 rlo, rhi = ribs.min(axis=0), ribs.max(axis=0)
 cx, cz = (rlo[0] + rhi[0]) / 2, (rlo[2] + rhi[2]) / 2
 H, A = 24, 36
@@ -323,6 +354,7 @@ assets = Path("app/src/main/assets")
     trimesh.exchange.gltf.export_glb(scene, include_normals=True))
 (assets / "names.json").write_text(json.dumps(final))
 (assets / "organs.json").write_text(json.dumps(sorted(organ_names)))
+(assets / "layers.json").write_text(json.dumps(layers))
 info_file = Path("info.txt")
 (assets / "info.txt").write_text(
     info_file.read_text(encoding="utf-8") if info_file.exists() else "", encoding="utf-8")
@@ -330,14 +362,33 @@ info_file = Path("info.txt")
 ui = Path("MainActivity.kt").read_text(encoding="utf-8")
 mark = "val marks = remember { mutableListOf<Mark>() }\n"
 credit = 'Text("BodyParts3D,'
-if mark not in ui or credit not in ui:
-    sys.exit("MainActivity.kt is not the expected version")
+vis = "val inLayer = if (nameOf(it) in organs) viscera else bones"
+button = "FilledTonalButton(onClick = { clear(); viscera = !viscera; refresh() },"
+reset = "bones = true; viscera = true; multiSelect = false"
+column = "Modifier.align(Alignment.CenterEnd).safeDrawingPadding().padding(end = 6.dp)"
+for anchor in (mark, credit, vis, button, reset, column):
+    if anchor not in ui:
+        sys.exit("MainActivity.kt is not the expected version: " + anchor)
+ui = ui.replace(vis, """val layer = layers[nameOf(it)]
+                    val inLayer = if (layer != null) layer !in off else if (nameOf(it) in organs) viscera else bones""")
+ui = ui.replace(button, """listOf("Arteries", "Veins", "Lymph").forEach { n ->
+                            FilledTonalButton(onClick = { clear(); if (n in off) off.remove(n) else off.add(n); refresh() },
+                                contentPadding = small) { Text(if (n in off) n else "$n ✓") }
+                        }
+                        """ + button)
+ui = ui.replace(reset, "off.clear(); " + reset)
+ui = ui.replace(column, column + ".verticalScroll(rememberScrollState())")
 ui = ui.replace("CC BY 4.0 (converted)", "CC BY 4.0 · Lungs: HuBMAP HRA, CC BY 4.0 (fitted)")
 ui = ui.replace("import androidx.compose.foundation.clickable\n", """import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 """)
-ui = ui.replace(mark, mark + """            var showInfo by remember { mutableStateOf(false) }
+ui = ui.replace(mark, mark + """            val off = remember { mutableStateListOf<String>() }
+            val layers = remember {
+                val json = JSONObject(assets.open("layers.json").bufferedReader().readText())
+                json.keys().asSequence().associateWith { json.getString(it) }
+            }
+            var showInfo by remember { mutableStateOf(false) }
             val info = remember {
                 val map = mutableMapOf<String, String>()
                 var key = ""
